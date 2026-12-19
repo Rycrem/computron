@@ -7,6 +7,8 @@ Films, séries, animes et mangas demandés depuis Discord, téléchargés et ran
 Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner, tout le reste se configure automatiquement.
 </p>
 
+<p align="center"><img src="docs/images/discord-demande.png" width="620" alt="Le bot annonce un film demandé avec /film, puis prévient quand un épisode est prêt"></p>
+
 ---
 
 ## Ce que ça fait
@@ -23,6 +25,19 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 | `/etat` | Vérifie que chaque maillon fonctionne et explique ce qui bloque. |
 | `/help` | Toutes les commandes. |
 
+<table>
+<tr>
+<td width="50%"><img src="docs/images/discord-qb.png" alt="/qb : torrents en cours avec progression, vitesse, temps restant et seeders"></td>
+<td width="50%"><img src="docs/images/discord-etat.png" alt="/etat : chaque maillon de l'installation vérifié"></td>
+</tr>
+<tr>
+<td align="center"><code>/qb</code> : suivre et gérer les torrents</td>
+<td align="center"><code>/etat</code> : tout vérifier en un coup d'œil</td>
+</tr>
+</table>
+
+<sub>Illustrations reconstituées à partir des messages du bot, avec des données d'exemple.</sub>
+
 **Automatismes**
 
 - **Choix des torrents** : VO privilégiée, versions uniquement doublées en français rejetées, minimum de 10 seeders (réglable avec `MIN_SEEDERS`), qualité 1080p.
@@ -32,6 +47,8 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 - **Discrétion** : le bot répond toujours en message visible seulement par toi (recherches, `/qb`, `/mangas`, `/etat`, erreurs). Seule exception : l'annonce d'un nouveau téléchargement, publiée dans le salon avec le bouton **🔔 Me notifier** pour que les autres puissent s'abonner.
 
 ## Ce qui est installé
+
+<p align="center"><img src="docs/images/architecture.png" width="800" alt="Schéma : Discord envoie la demande à arr-bot, qui pilote Radarr, Sonarr et Suwayomi ; Jackett cherche sur les trackers, qBittorrent télécharge, les fichiers sont rangés sur le NAS et le bot prévient quand c'est prêt"></p>
 
 | Service | Rôle | Port |
 |---|---|---|
