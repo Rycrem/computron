@@ -100,7 +100,7 @@ async def demander(request):
         raise Refus(f"{arr.name} ne retrouve plus ce titre.")
     item, message = trouves[0], "Recherche lancée"
     if not item.get("id"):
-        item = await arr.add(item, auto=auto)
+        item = await arr.add(item, search=auto)
     elif auto and not await bot.relaunch(arr, item):
         message = "Déjà complet dans ta médiathèque"
     return web.json_response({"id": item["id"], "message": message})
@@ -216,6 +216,7 @@ async def torrents(request):
         "seeders": t.get("num_seeds", 0), "seeders_total": t.get("num_complete", -1),
         "leechers": t.get("num_leechs", 0), "partage": t.get("seeding_time", 0),
         "prive": ac.is_private(t), "du": ac.hnr_left(t), "a_ranger": t["hash"].upper() in a_ranger,
+        "sans_copie": not t.get("category"),  # inconnu de Radarr/Sonarr : jamais rangé ailleurs
         "dossier": ac.nas_path(t.get("content_path") or t.get("save_path")),
     } for t in liste]})
 

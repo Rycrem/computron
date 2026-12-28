@@ -443,7 +443,8 @@ function ligneEnCours(t) {
 
 function lignePartage(t, hnr) {
   const part = t.du ? Math.min(1, Math.max(t.partage / (hnr.jours * 86400), t.ratio / hnr.ratio)) : 1;
-  const retirer = async () => demanderChoix('Retirer ce torrent ?', t.nom + (t.a_ranger
+  const retirer = async () => demanderChoix('Retirer ce torrent ?', t.nom + (t.sans_copie
+    ? '. Attention : il n\'est rangé nulle part ailleurs, supprimer ses fichiers les efface pour de bon.' : t.a_ranger
     ? '. Attention : il n\'est pas encore rangé dans la médiathèque, il ne le sera plus si tu le retires.'
     : '. La copie rangée dans Films, Séries ou Anims n\'est pas touchée.'),
     [['Garder les fichiers téléchargés', action(t, 'retirer'), ''], ['Supprimer aussi les fichiers', action(t, 'retirer_fichiers'), '.danger']]);
