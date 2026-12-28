@@ -1,6 +1,6 @@
 # ==================================================================
 #  Médiathèque automatique pilotée par Discord
-#  Radarr + Sonarr + Jackett + qBittorrent + Suwayomi + bot Discord
+#  Radarr + Sonarr + Jackett + qBittorrent + bot Discord
 #
 #  Aucune valeur personnelle ici : tout se règle dans le fichier .env
 #  (copie .env.example en .env, à côté de ce fichier, puis remplis-le).
@@ -62,29 +62,7 @@ services:
       - "${CONFIG_DIR:?CONFIG_DIR manquant dans .env}/arr-bot-code:/code"
       - "${CONFIG_DIR}:/cfg"
       - "${MEDIA_DIR}:/data"
-      - "${MANGA_DIR:?MANGA_DIR manquant dans .env}:/comics"
     restart: "no"
-
-  # ---- Mangas / manhwas (chapitre par chapitre) --------------------
-  suwayomi:
-    image: ghcr.io/suwayomi/suwayomi-server:v2.4.2373
-    container_name: suwayomi
-    user: "${PUID:-1000}:${PGID:-10}"
-    environment:
-      TZ: "${TZ:-Europe/Paris}"
-      DOWNLOAD_AS_CBZ: "true"
-      UPDATE_INTERVAL: "6"   # recherche de nouveaux chapitres toutes les 6 h
-      FLARESOLVERR_ENABLED: "false"   # FlareSolverr retiré (Chromium plante sur le NAS ARM)
-      EXTENSION_STORES: '["https://github.com/keiyoushi/extensions/raw/repo/index.pb"]'
-    volumes:
-      - "${MANGA_DIR}:/home/suwayomi/.local/share/Tachidesk/downloads/mangas"
-      - "${CONFIG_DIR}/suwayomi:/home/suwayomi/.local/share/Tachidesk"
-    ports:
-      - "4567:4567"
-    depends_on:
-      init:
-        condition: service_completed_successfully
-    restart: unless-stopped
 
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:version-5.3.0_v2.1.2

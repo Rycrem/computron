@@ -74,16 +74,6 @@ def main():
         print(f"  ⚠️ aucun dossier Films / Séries / Anims / Téléchargements trouvé dans {media} : "
               f"si tes médias sont ailleurs, corrige MEDIA_DIR dans .env puis redéploie le projet")
 
-    # Mangas : dossier MANGA_DIR (créé si besoin) + dossier de Suwayomi accessible en écriture
-    if os.path.isdir("/comics"):
-        st = os.stat("/comics")
-        if st.st_uid == 0:   # dossier tout juste créé par Docker : on le donne à l'utilisateur du NAS
-            os.chown("/comics", PUID, PGID)
-            os.chmod("/comics", 0o775)
-            print("  dossier des mangas préparé")
-    os.makedirs("/cfg/suwayomi", exist_ok=True)
-    chown_tree("/cfg/suwayomi")
-
     os.makedirs(QB_CONF_DIR, exist_ok=True)
     conf = configparser.RawConfigParser(strict=False)
     conf.optionxform = str
