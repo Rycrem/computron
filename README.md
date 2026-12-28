@@ -38,6 +38,23 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 
 <sub>Illustrations reconstituées à partir des messages du bot, avec des données d'exemple.</sub>
 
+### Le site web
+
+Ouvre `http://IP_DU_NAS:8090` depuis ton réseau, sur ordinateur ou téléphone.
+
+- **Chercher** un film ou une série, puis **Télécharger la meilleure version** (choix automatique) ou **Choisir la version** dans la liste des trackers : qualité, taille, seeders, langues. Pour une série, le choix se fait saison par saison. Un titre ajouté de cette façon n'est ensuite ni remplacé ni recherché chaque nuit.
+- **En cours** : progression, vitesse, temps restant, pause, annulation ou recherche d'une autre version.
+- **Partage** : ce qui est en seeding, ratio, envoi, et temps restant avant de pouvoir retirer un torrent de tracker privé sans « hit and run ».
+- **Médiathèque** : les titres suivis par Radarr et Sonarr, avec ce qui manque.
+- **Ajouter un torrent** : lien magnet, lien vers un `.torrent` (ceux d'IPTorrents utilisent le cookie du `.env`) ou fichier, à glisser n'importe où sur la page.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/site-versions.png" alt="Site : liste des versions d'un film avec qualité, taille et seeders"></td>
+<td width="50%"><img src="docs/images/site-partage.png" alt="Site : torrents en partage avec ratio et temps restant"></td>
+</tr>
+</table>
+
 **Automatismes**
 
 - **Choix des torrents** : VO privilégiée, versions uniquement doublées en français rejetées, minimum de 10 seeders (réglable avec `MIN_SEEDERS`), qualité 1080p.
@@ -52,7 +69,7 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 
 | Service | Rôle | Port |
 |---|---|---|
-| `arr-bot` | Bot Discord + configuration automatique de tout le reste | — |
+| `arr-bot` | Bot Discord + site web de gestion + configuration automatique de tout le reste | 8090 |
 | `radarr` / `sonarr` | Recherche, téléchargement et rangement des films / séries | 7878 / 8989 |
 | `jackett` | Interroge les trackers (IPTorrents, nekoBT, Nyaa.si) | 9117 |
 | `qbittorrent` | Client torrent | 8080 |
@@ -145,7 +162,7 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 
 - **Aucun secret n'est stocké dans le dépôt.** Le token Discord et le cookie IPTorrents vivent uniquement dans `.env`, ignoré par Git (`.gitignore`). Vérifie avec `git status` avant chaque `git push` : `.env` ne doit jamais apparaître.
 - **Token publié par erreur ?** Régénère-le immédiatement (**Reset Token**), même si tu as supprimé le commit : l'historique Git reste lisible.
-- Les interfaces web (Radarr, Sonarr, Jackett, qBittorrent, Suwayomi) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
+- Les interfaces web (site de gestion, Radarr, Sonarr, Jackett, qBittorrent, Suwayomi) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
 - **Sonarr doit rester en version 4.0.16.2944 ou plus récente** (faille CVE-2026-30975 : contournement de l'authentification). Vérifie dans Sonarr → **Système → État**. La version figée dans `docker-compose.yml` respecte ce minimum.
 - Le mot de passe de qBittorrent est généré au premier démarrage et écrit dans `CONFIG_DIR/qbittorrent/MOT_DE_PASSE_QBITTORRENT.txt`.
 
@@ -163,6 +180,8 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 | Journal `[maj] mise à jour impossible` | GitHub injoignable depuis le NAS : le bot tourne sur la version déjà installée, rien à faire. |
 | `/etat` : chapitres de mangas en erreur | Droits d'écriture sur `MANGA_DIR`, ou source en panne (les sites de scans changent souvent d'adresse). |
 | Sonarr/Radarr trouvent des releases mais n'en prennent aucune | Dans Sonarr ou Radarr, ouvre la série ou le film puis **Recherche interactive** (icône personne) : l'icône rouge de chaque release donne la raison du refus (qualité, langue, série inconnue…). |
+| Le site `http://IP_DU_NAS:8090` ne s'ouvre pas | Le port 8090 vient de `docker-compose.yml`, qui ne se met pas à jour tout seul : récupère la nouvelle version du fichier puis redéploie le projet (voir **Mettre à jour**). Le site est servi par `arr-bot` : si le bot est hors ligne, le site aussi. Le journal affiche `[site] site de gestion prêt`. |
+| Site : « Aucune version trouvée » | Les trackers n'ont rien pour ce titre, ou ne répondent pas : `/etat` sur Discord dit lesquels fonctionnent. |
 | Port déjà utilisé | Change le numéro de gauche du port concerné dans `docker-compose.yml`. |
 
 ## Avertissement

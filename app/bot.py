@@ -11,11 +11,13 @@ Bot Discord tout-en-un — rien à configurer à part DISCORD_TOKEN.
   /suivis         -> liste de ses abonnements
   /help           -> toutes les commandes
 Chaque nuit (SEARCH_HOUR), relance la recherche des films et épisodes manquants.
+Le site web de gestion (port 8090) tourne dans le même programme (voir site_web.py).
 Au démarrage, le bot configure automatiquement toute la stack (voir autoconfig.py).
 """
 import asyncio
 import json
 import os
+import sys
 import time
 
 import aiohttp
@@ -24,6 +26,7 @@ from discord import app_commands
 
 import autoconfig as ac
 import manga
+import site_web
 from types import SimpleNamespace
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
@@ -51,7 +54,8 @@ class Arr:
     async def lookup(self, term):
         return await self._req("GET", f"{self.kind}/lookup", params={"term": term})
 
-    async def add(self, item):
+    async def add(self, item, auto=True):
+        """auto=False : ajoute sans rien chercher ni surveiller (version choisie à la main sur le site)."""
         profiles = await self._req("GET", "qualityprofile")
         roots = await self._req("GET", "rootfolder")
         if not roots:
@@ -62,14 +66,14 @@ class Arr:
                    or next((p for p in profiles if p["name"] == ac.PREFERRED_PROFILE), profiles[0]))
         item = dict(item)
         item.update({"qualityProfileId": profile["id"], "rootFolderPath": pick_root(roots, anime, self),
-                     "monitored": True})
+                     "monitored": auto or self.kind == "series"})
         if self.kind == "movie":
             item["minimumAvailability"] = "released"
-            item["addOptions"] = {"searchForMovie": True}
+            item["addOptions"] = {"searchForMovie": auto}
         else:
             item["seasonFolder"] = True
             item["seriesType"] = "anime" if anime else "standard"
-            item["addOptions"] = {"monitor": "all", "searchForMissingEpisodes": True}
+            item["addOptions"] = {"monitor": "all" if auto else "none", "searchForMissingEpisodes": auto}
         return await self._req("POST", self.kind, json=item)
 
 
@@ -226,7 +230,7 @@ async def qb_delete(hashes, delete_files: bool, force=False):
                                "(sinon « hit and run »).")
     async with http.post(f"{ac.QBIT}/api/v2/torrents/delete", headers={"Referer": ac.QBIT},
                          data={"hashes": "|".join(hashes), "deleteFiles": "true" if delete_files else "false"}) as r:
-        if r.status != 200:
+        if r.status not in (200, 204):  # 204 (réponse vide) selon la version
             raise RuntimeError(f"qBittorrent a répondu {r.status}")
 
 
@@ -1139,6 +1143,7 @@ class Bot(discord.Client):
         asyncio.create_task(daily_missing_search())
         asyncio.create_task(manga_loop())
         await start_webhook_server()
+        await site_web.demarrer(sys.modules[__name__])
 
     async def autoconfig_loop(self):
         await asyncio.sleep(15)
