@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import time
+import unicodedata
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -28,7 +29,14 @@ PORT = 8092
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 VERSIONS_TIMEOUT = aiohttp.ClientTimeout(total=180)  # tous les trackers sont interrogés en direct
 TORRENT_MAX = 20 * 1024 * 1024
-PASSWORD = os.getenv("SITE_PASSWORD", "").strip()
+
+
+def nettoyer(mdp):
+    """Espaces autour ignorés, et accents écrits de la même façon quel que soit le clavier ou l'éditeur."""
+    return unicodedata.normalize("NFC", mdp).strip()
+
+
+PASSWORD = nettoyer(os.getenv("SITE_PASSWORD", ""))
 SESSIONS_FILE = "/state/site_sessions.json"
 SESSION_JOURS = 90
 ESSAIS_IP, ESSAIS_TOTAL, BLOCAGE = 8, 50, 15 * 60  # essais de mot de passe par adresse / au total, par quart d'heure
@@ -100,7 +108,7 @@ async def connexion(request):
     ip = request.headers.get("Cf-Connecting-Ip") or request.remote
     if trop_d_essais(ip, ESSAIS_IP) or trop_d_essais("total", ESSAIS_TOTAL):
         return web.json_response({"erreur": "Trop d'essais. Réessaie dans un quart d'heure."}, status=429)
-    donne = str((await request.json()).get("mot_de_passe") or "")
+    donne = nettoyer(str((await request.json()).get("mot_de_passe") or ""))
     if not PASSWORD or not hmac.compare_digest(donne.encode(), PASSWORD.encode()):
         for k in [k for k, (_, fin) in echecs.items() if fin < time.time()]:
             del echecs[k]
@@ -133,6 +141,16 @@ async def entetes(request, reponse):
     reponse.headers["X-Robots-Tag"] = "noindex, nofollow"
 
 
+def lisible(ex):
+    """Garde seulement le message d'une erreur Radarr / Sonarr (réponse JSON)."""
+    texte = ac.why(ex)
+    debut, _, corps = texte.partition(" : ")
+    try:
+        return f"{debut} : {json.loads(corps)['message']}"[:400]
+    except (ValueError, KeyError, TypeError):
+        return texte[:400]
+
+
 @web.middleware
 async def garde(request, handler):
     if not PASSWORD and par_internet(request):
@@ -150,10 +168,11 @@ async def garde(request, handler):
     except Refus as ex:
         return web.json_response({"erreur": str(ex)}, status=400)
     except aiohttp.ClientConnectorError as ex:
-        return web.json_response({"erreur": f"{ex.host} ne répond pas (il démarre encore ?)."}, status=502)
+        return web.json_response({"erreur": f"{ex.host} ne répond pas (il démarre encore ?)."}, status=500)
     except Exception as ex:
         print(f"[site] {request.method} {request.path} : {ac.why(ex)}", flush=True)
-        return web.json_response({"erreur": ac.why(ex)[:400]}, status=502)
+        # Jamais 502 ni 504 : Cloudflare remplace ces réponses par sa propre page et l'explication se perd
+        return web.json_response({"erreur": lisible(ex)}, status=500)
 
 
 # ---------- Films et séries ----------
@@ -172,12 +191,27 @@ def resume(genre, item):
             "presents": a, "total": total, "taille": stats.get("sizeOnDisk") or item.get("sizeOnDisk") or 0}
 
 
+async def chercher(arr, terme):
+    """Radarr / Sonarr interrogent leur base sur Internet, qui échoue par moments : un second essai suffit souvent."""
+    for essai in (1, 2):
+        try:
+            return await arr._req("GET", f"{arr.kind}/lookup", params={"term": terme},
+                                  timeout=aiohttp.ClientTimeout(total=35))
+        except (asyncio.TimeoutError, aiohttp.ClientError, RuntimeError) as ex:
+            print(f"[site] recherche « {terme} » dans {arr.name}, essai {essai} : {ac.why(ex)}", flush=True)
+            if essai == 2:
+                if isinstance(ex, asyncio.TimeoutError):
+                    raise Refus(f"{arr.name} met trop de temps à répondre. Réessaie dans une minute.")
+                raise
+            await asyncio.sleep(1)
+
+
 @routes.get("/api/recherche")
 async def recherche(request):
     genre, titre = request.query.get("type"), request.query.get("q", "").strip()
     if not titre:
         raise Refus("Tape un titre.")
-    return web.json_response([resume(genre, i) for i in (await arr_de(genre).lookup(titre))[:30]])
+    return web.json_response([resume(genre, i) for i in (await chercher(arr_de(genre), titre))[:30]])
 
 
 @routes.post("/api/demander")
@@ -186,7 +220,7 @@ async def demander(request):
     d = await request.json()
     genre, auto = d.get("type"), bool(d.get("auto"))
     arr = arr_de(genre)
-    trouves = await arr.lookup(f"{'tmdb' if genre == 'film' else 'tvdb'}:{entier(d.get('ref'))}")
+    trouves = await chercher(arr, f"{'tmdb' if genre == 'film' else 'tvdb'}:{entier(d.get('ref'))}")
     if not trouves:
         raise Refus(f"{arr.name} ne retrouve plus ce titre.")
     item, message = trouves[0], "Recherche lancée"
