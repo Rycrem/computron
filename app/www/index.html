@@ -11,7 +11,7 @@
 :root {
   --fond: #0e2329; --carte: #16323a; --creux: #0a1a1f; --trait: #2a4b54;
   --texte: #eef6f7; --doux: #a3bfc5; --action: #2fb8cc; --sur-action: #06242a;
-  --bandana: #c92f3c; --or: #f5c431; --bon: #5fd39a; --alerte: #ff8f8f;
+  --or: #f5c431; --bon: #5fd39a; --alerte: #ff8f8f;
   --rayon: 10px;
 }
 @media (prefers-color-scheme: light) {
@@ -28,22 +28,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--or); outline-offset: 2px; }
 
-/* Bandana du logo : rouge à pois */
-.tete { background: radial-gradient(circle, #fff3e4 0 3px, transparent 3.6px) 0 0 / 44px 44px,
-        radial-gradient(circle, #fff3e4 0 3px, transparent 3.6px) 22px 22px / 44px 44px, var(--bandana); }
-.tete .cadre { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
-.tete img { width: 52px; height: 52px; }
-.tete h1, .debits { background: var(--bandana); color: #fff; border-radius: 8px; padding: 2px 10px; }
-.tete h1 { font-size: 1.35rem; font-weight: 800; }
-.debits { margin-left: auto; white-space: pre; font-variant-numeric: tabular-nums; font-size: .95rem; }
 .cadre { max-width: 1080px; margin: 0 auto; padding-inline: 16px; }
-
-nav { position: sticky; top: 0; z-index: 2; background: var(--fond); border-bottom: 1px solid var(--trait); }
-nav .cadre { display: flex; align-items: center; gap: 4px; }
-nav [role=tablist] { display: flex; gap: 4px; overflow-x: auto; }
-nav [role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; padding: 14px 12px 11px; cursor: pointer; color: var(--doux); font-weight: 600; white-space: nowrap; }
-nav [role=tab][aria-selected=true] { color: var(--texte); border-color: var(--action); }
-nav .plus { margin-left: auto; flex: none; }
+.barre { position: sticky; top: 0; z-index: 2; background: var(--fond); border-bottom: 1px solid var(--trait); }
+.barre .cadre { display: flex; align-items: center; gap: 10px; }
+.barre img { width: 32px; height: 32px; }
+.barre h1 { font-size: 1.1rem; font-weight: 700; margin-right: 14px; }
+.debits { margin-left: auto; white-space: pre; font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--doux); }
+[role=tablist] { display: flex; gap: 4px; }
+[role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; padding: 17px 10px 14px; cursor: pointer; color: var(--doux); font-weight: 600; white-space: nowrap; }
+[role=tab][aria-selected=true] { color: var(--texte); border-color: var(--action); }
+.plus { flex: none; }
+#connexion { max-width: 360px; margin: 14vh auto 0; }
+#connexion img { width: 64px; height: 64px; }
+#connexion h2 { margin-top: 10px; }
+footer { margin-top: 40px; }
 main { padding-block: 24px 64px; }
 
 .b { border: 1px solid var(--trait); background: var(--carte); border-radius: 8px; padding: 8px 14px; min-height: 42px; cursor: pointer; font-weight: 600; }
@@ -51,7 +49,7 @@ main { padding-block: 24px 64px; }
 .b.fort { background: var(--action); border-color: var(--action); color: var(--sur-action); }
 .b.danger { color: var(--alerte); }
 .b:disabled { opacity: .55; cursor: default; }
-input[type=search], input[type=text], select, textarea { width: 100%; min-height: 46px; border: 1px solid var(--trait); background: var(--creux); border-radius: 8px; padding: 10px 12px; }
+input[type=search], input[type=password], select, textarea { width: 100%; min-height: 46px; border: 1px solid var(--trait); background: var(--creux); border-radius: 8px; padding: 10px 12px; }
 
 .chercher { display: flex; gap: 10px; flex-wrap: wrap; }
 .chercher input { flex: 1 1 260px; width: auto; }
@@ -108,14 +106,12 @@ summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
 body.survol::after { content: "Dépose le fichier .torrent"; position: fixed; inset: 12px; z-index: 9; display: grid; place-items: center; border: 4px dashed var(--or); border-radius: 14px; background: rgb(4 14 17 / .85); color: #fff; font-size: 1.4rem; font-weight: 700; pointer-events: none; }
 
 @media (max-width: 620px) {
-  .tete img { width: 42px; height: 42px; }
-  .tete .cadre { gap: 6px; }
-  .tete h1 { font-size: 1.1rem; padding-inline: 6px; }
-  .debits { font-size: .78rem; padding-inline: 6px; }
-  nav .cadre { padding-inline: 6px; }
-  nav [role=tablist] { flex: 1; justify-content: space-between; gap: 0; }
-  nav [role=tab] { padding-inline: 5px; font-size: clamp(.78rem, 3.7vw, .94rem); }
-  nav .plus { position: fixed; right: 16px; bottom: 18px; box-shadow: 0 3px 12px rgb(0 0 0 / .4); }
+  .barre .cadre { flex-wrap: wrap; gap: 0 10px; padding: 10px 6px 0; }
+  .barre img { margin-left: 10px; }
+  .debits { margin-right: 10px; font-size: .82rem; }
+  [role=tablist] { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0; }
+  [role=tab] { padding: 10px 5px 9px; font-size: clamp(.78rem, 3.7vw, .94rem); }
+  .plus { position: fixed; right: 16px; bottom: 18px; box-shadow: 0 3px 12px rgb(0 0 0 / .4); }
   main { padding-bottom: 96px; }
   .grille { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 16px 10px; }
   .fiche { grid-template-columns: 92px minmax(0, 1fr); gap: 14px; }
@@ -127,20 +123,26 @@ body.survol::after { content: "Dépose le fichier .torrent"; position: fixed; in
 </style>
 </head>
 <body>
-<header class="tete"><div class="cadre">
-  <img src="/logo.svg" alt=""><h1>Computron</h1><div class="debits" id="debits" title="Réception et envoi">↓ 0 o/s  ↑ 0 o/s</div>
-</div></header>
-<nav><div class="cadre">
+<header class="barre" id="barre"><div class="cadre">
+  <img src="/logo.svg" alt=""><h1>Computron</h1>
   <div role="tablist" aria-label="Rubriques">
     <button role="tab" id="t-chercher" aria-controls="p-chercher">Chercher</button>
     <button role="tab" id="t-encours" aria-controls="p-encours">En cours</button>
     <button role="tab" id="t-partage" aria-controls="p-partage">Partage</button>
     <button role="tab" id="t-media" aria-controls="p-media">Médiathèque</button>
   </div>
+  <div class="debits" id="debits" title="Réception et envoi">↓ 0 o/s  ↑ 0 o/s</div>
   <button class="b fort plus" id="ouvrir-ajout">Ajouter un torrent</button>
-</div></nav>
+</div></header>
 
-<main class="cadre">
+<form id="connexion" class="cadre" hidden>
+  <img src="/logo.svg" alt=""><h2>Computron</h2>
+  <div class="champ"><label for="mdp">Mot de passe</label>
+    <input type="password" id="mdp" autocomplete="current-password" required></div>
+  <p id="erreur-connexion" class="mal" role="alert"></p>
+  <div class="boutons"><button class="b fort">Se connecter</button></div>
+</form>
+<main class="cadre" id="contenu">
   <section role="tabpanel" id="p-chercher" aria-labelledby="t-chercher">
     <form class="chercher" id="form-recherche">
       <div class="choix" role="radiogroup" aria-label="Type">
@@ -165,6 +167,7 @@ body.survol::after { content: "Dépose le fichier .torrent"; position: fixed; in
     </div>
     <div id="liste-media"></div>
   </section>
+  <footer><button class="b" id="deconnexion" hidden>Se déconnecter</button></footer>
 </main>
 
 <dialog id="fiche" aria-label="Fiche du titre"></dialog>
@@ -217,9 +220,28 @@ async function api(chemin, donnees) {
   try { r = await fetch('/api/' + chemin, o); }
   catch { throw new Error('Computron ne répond pas. Vérifie que le conteneur arr-bot tourne.'); }
   const j = await r.json().catch(() => ({ erreur: `Erreur ${r.status}` }));
+  if (r.status === 401) verrouiller(true);
   if (!r.ok) throw new Error(j.erreur || `Erreur ${r.status}`);
   return j;
 }
+
+// ---------- Connexion ----------
+let verrou = false;
+function verrouiller(oui) {
+  if (verrou === oui) return;
+  verrou = oui;
+  $('connexion').hidden = !oui; $('barre').hidden = $('contenu').hidden = oui;
+  if (oui) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('mdp').focus(); }
+}
+$('connexion').onsubmit = async e => {
+  e.preventDefault();
+  $('erreur-connexion').textContent = '';
+  try {
+    await api('connexion', { mot_de_passe: $('mdp').value });
+    $('mdp').value = ''; verrouiller(false); actualiser(); aller(onglet);
+  } catch (err) { $('erreur-connexion').textContent = err.message; }
+};
+$('deconnexion').onclick = async () => { await api('deconnexion', {}).catch(() => {}); location.reload(); };
 
 function dire(texte) {
   const m = $('messages'), p = h('p', {}, texte);
@@ -364,7 +386,8 @@ async function montrerVersions(t, saison) {
   fiche.scrollTop = 0;
   let liste;
   try {
-    liste = await api('versions?' + new URLSearchParams({ type: t.type, id: t.id, ...(saison === undefined ? {} : { saison }) }));
+    const q = 'versions?' + new URLSearchParams({ type: t.type, id: t.id, ...(saison === undefined ? {} : { saison }) });
+    do { liste = await api(q); } while (liste.attente && n === numFiche);
   } catch (e) { if (n === numFiche) zone.replaceChildren(info(e.message, true), bouton('Réessayer', async () => { montrerVersions(t, saison); })); return; }
   if (n !== numFiche) return;
   if (!liste.length) return zone.replaceChildren(info('Aucune version trouvée sur tes trackers pour le moment.'));
@@ -471,8 +494,9 @@ let numActu = 0;
 async function actualiser() {
   const n = ++numActu;
   try {
-    const { torrents, hnr } = await api('torrents');
+    const { torrents, hnr, protege } = await api('torrents');
     if (n !== numActu) return;
+    $('deconnexion').hidden = !protege;
     const cours = torrents.filter(t => t.progres < 1), finis = torrents.filter(t => t.progres >= 1);
     finis.sort((a, b) => b.envoi - a.envoi);
     $('t-encours').textContent = 'En cours' + (cours.length ? ` (${cours.length})` : '');
@@ -493,10 +517,10 @@ async function actualiser() {
   }
 }
 (async function boucle() {
-  if (!document.hidden) await actualiser();
+  if (!document.hidden && !verrou) await actualiser();
   setTimeout(boucle, ['encours', 'partage'].includes(onglet) ? 3000 : 10000);
 })();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) actualiser(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !verrou) actualiser(); });
 
 // ---------- Médiathèque ----------
 let media = [], numMedia = 0;

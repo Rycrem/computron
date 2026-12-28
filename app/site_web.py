@@ -1,5 +1,5 @@
 """
-Site web de gestion (http://IP_DU_NAS:8090), servi par le bot.
+Site web de gestion (http://IP_DU_NAS:8091), servi par le bot.
   - chercher un film ou une série, puis laisser faire ou choisir soi-même la version
   - suivre les téléchargements et le partage (qBittorrent)
   - ajouter un torrent depuis un lien, un magnet ou un fichier .torrent
@@ -7,11 +7,16 @@ Site web de gestion (http://IP_DU_NAS:8090), servi par le bot.
 
 La page est dans www/. Les règles (dossier Anims, « hit and run »…) sont celles du bot : ce module
 réutilise ses fonctions, reçues par demarrer() (le bot tourne en __main__, l'importer le doublerait).
-Pas de mot de passe, comme les autres interfaces : réseau local ou VPN uniquement.
+Accès : SITE_PASSWORD (.env) protège le site. Sans mot de passe, il reste ouvert sur le réseau local mais
+refuse tout ce qui arrive d'Internet par le tunnel Cloudflare.
 """
 import asyncio
+import hashlib
+import hmac
 import json
 import os
+import secrets
+import time
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -19,10 +24,14 @@ from aiohttp import web
 
 import autoconfig as ac
 
-PORT = 8090
+PORT = 8091
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 VERSIONS_TIMEOUT = aiohttp.ClientTimeout(total=180)  # tous les trackers sont interrogés en direct
 TORRENT_MAX = 20 * 1024 * 1024
+PASSWORD = os.getenv("SITE_PASSWORD", "").strip()
+SESSIONS_FILE = "/state/site_sessions.json"
+SESSION_JOURS = 90
+ESSAIS_IP, ESSAIS_TOTAL, BLOCAGE = 8, 50, 15 * 60  # essais de mot de passe par adresse / au total, par quart d'heure
 # Rangement demandé -> catégorie qBittorrent surveillée par Radarr / Sonarr (voir autoconfig.setup_arr)
 CATEGORIES = {"aucun": "", "film": "radarr", "serie": "tv-sonarr"}
 
@@ -47,8 +56,90 @@ def entier(valeur):
         raise Refus("Demande incomplète, recharge la page.")
 
 
+# ---------- Connexion ----------
+sessions = {}  # empreinte du jeton -> expiration ; le jeton lui-même n'est que dans le cookie
+echecs = {}    # adresse (ou "total") -> [nombre, fin du blocage]
+
+
+def empreinte(jeton):
+    """Dépend du mot de passe : le changer déconnecte tous les appareils."""
+    return hmac.new(PASSWORD.encode(), jeton.encode(), hashlib.sha256).hexdigest()
+
+
+def par_internet(request):
+    return "Cf-Connecting-Ip" in request.headers or "X-Forwarded-For" in request.headers
+
+
+def connecte(request):
+    return not PASSWORD or sessions.get(empreinte(request.cookies.get("computron_sid", "")), 0) > time.time()
+
+
+def charger_sessions():
+    try:
+        with open(SESSIONS_FILE, encoding="utf-8") as f:
+            sessions.update(json.load(f))
+    except (FileNotFoundError, ValueError):
+        pass
+
+
+def enregistrer_sessions():
+    for k in [k for k, fin in sessions.items() if fin < time.time()]:
+        del sessions[k]
+    with open(SESSIONS_FILE, "w", encoding="utf-8") as f:
+        json.dump(sessions, f)
+
+
+def trop_d_essais(cle, maximum):
+    n, fin = echecs.get(cle, (0, 0))
+    return n >= maximum and fin > time.time()
+
+
+@routes.post("/api/connexion")
+async def connexion(request):
+    # L'adresse vient d'un en-tête falsifiable hors Cloudflare : le compteur total borne quand même les essais
+    ip = request.headers.get("Cf-Connecting-Ip") or request.remote
+    if trop_d_essais(ip, ESSAIS_IP) or trop_d_essais("total", ESSAIS_TOTAL):
+        return web.json_response({"erreur": "Trop d'essais. Réessaie dans un quart d'heure."}, status=429)
+    donne = str((await request.json()).get("mot_de_passe") or "")
+    if not PASSWORD or not hmac.compare_digest(donne.encode(), PASSWORD.encode()):
+        for k in [k for k, (_, fin) in echecs.items() if fin < time.time()]:
+            del echecs[k]
+        for cle in (ip, "total"):
+            echecs[cle] = (echecs.get(cle, (0, 0))[0] + 1, time.time() + BLOCAGE)
+        print(f"[site] mot de passe refusé depuis {ip}", flush=True)
+        await asyncio.sleep(0.6)
+        return web.json_response({"erreur": "Mot de passe incorrect"}, status=403)
+    echecs.pop(ip, None)
+    jeton = secrets.token_urlsafe(32)
+    sessions[empreinte(jeton)] = time.time() + SESSION_JOURS * 86400
+    enregistrer_sessions()
+    r = web.json_response({})
+    r.set_cookie("computron_sid", jeton, max_age=SESSION_JOURS * 86400, httponly=True, samesite="Lax",
+                 secure=request.headers.get("X-Forwarded-Proto") == "https")
+    return r
+
+
+@routes.post("/api/deconnexion")
+async def deconnexion(request):
+    if sessions.pop(empreinte(request.cookies.get("computron_sid", "")), None):
+        enregistrer_sessions()
+    r = web.json_response({})
+    r.del_cookie("computron_sid")
+    return r
+
+
+async def entetes(request, reponse):
+    reponse.headers["X-Frame-Options"] = "DENY"
+    reponse.headers["X-Robots-Tag"] = "noindex, nofollow"
+
+
 @web.middleware
 async def garde(request, handler):
+    if not PASSWORD and par_internet(request):
+        return web.Response(status=403, text="Accès par Internet fermé : ajoute SITE_PASSWORD dans le .env de "
+                                             "Computron, puis redéploie le projet.")
+    if request.path.startswith("/api/") and request.path != "/api/connexion" and not connecte(request):
+        return web.json_response({"erreur": "Connexion requise"}, status=401)
     # Un autre site ouvert dans le navigateur ne peut pas ajouter cet en-tête : il ne peut donc rien déclencher ici
     if request.method == "POST" and request.headers.get("X-Computron") != "1":
         return web.json_response({"erreur": "Requête refusée."}, status=403)
@@ -137,14 +228,29 @@ async def saison_auto(request):
     return web.json_response({"message": "Recherche lancée"})
 
 
+recherches = {}  # recherches de versions en cours : (film/série, id, saison) -> tâche
+
+
 @routes.get("/api/versions")
 async def versions(request):
+    """Cloudflare coupe une requête après 100 s, les trackers peuvent être plus lents : au bout de 25 s on
+    répond « attente » et la page redemande, sans relancer la recherche."""
     q = request.query
     genre, ident = q.get("type"), entier(q.get("id"))
     arr = arr_de(genre)
     params = {"movieId": ident} if genre == "film" else {"seriesId": ident, "seasonNumber": entier(q.get("saison"))}
+    cle = tuple(params.items())
+    tache = recherches.get(cle)
+    if not tache:
+        tache = recherches[cle] = asyncio.create_task(
+            arr._req("GET", "release", params=params, timeout=VERSIONS_TIMEOUT))
+        # Résultat gardé une minute au plus, le temps que la page vienne le chercher
+        tache.add_done_callback(lambda t: asyncio.get_running_loop().call_later(60, oublier, cle, t))
+    if not (await asyncio.wait({tache}, timeout=25))[0]:
+        return web.json_response({"attente": True}, status=202)
+    oublier(cle, tache)
     try:
-        trouvees = await arr._req("GET", "release", params=params, timeout=VERSIONS_TIMEOUT)
+        trouvees = tache.result()
     except asyncio.TimeoutError:
         raise Refus("Les trackers n'ont pas répondu en 3 minutes. Réessaie dans un moment.")
     return web.json_response([{
@@ -155,6 +261,11 @@ async def versions(request):
         "taille": r.get("size") or 0, "seeders": r.get("seeders"), "leechers": r.get("leechers"),
         "age": r.get("age"), "refus": r.get("rejections") or [],
     } for r in trouvees])
+
+
+def oublier(cle, tache):
+    if recherches.get(cle) is tache:
+        del recherches[cle]
 
 
 @routes.post("/api/prendre")
@@ -209,7 +320,7 @@ async def torrents(request):
         a_ranger = await bot.queued_hashes()
     except Exception:
         a_ranger = set()  # Radarr/Sonarr injoignables : on affiche quand même la liste
-    return web.json_response({"hnr": {"jours": ac.HNR_DAYS, "ratio": ac.HNR_RATIO}, "torrents": [{
+    return web.json_response({"protege": bool(PASSWORD), "hnr": {"jours": ac.HNR_DAYS, "ratio": ac.HNR_RATIO}, "torrents": [{
         "hash": t["hash"], "nom": t["name"], "etat": t["state"], "progres": t["progress"], "taille": t["size"],
         "recu": t.get("dlspeed", 0), "envoi": t.get("upspeed", 0), "envoye": t.get("uploaded", 0),
         "telecharge": t.get("downloaded", 0), "reste": t.get("eta", 0), "ratio": t.get("ratio", 0),
@@ -350,6 +461,8 @@ def application(module_bot):
     bot = module_bot
     app = web.Application(middlewares=[garde], client_max_size=5 * TORRENT_MAX)
     app.add_routes(routes)
+    app.on_response_prepare.append(entetes)
+    charger_sessions()
     return app
 
 
@@ -358,6 +471,8 @@ async def demarrer(module_bot):
         runner = web.AppRunner(application(module_bot))
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", PORT).start()
-        print(f"[site] site de gestion prêt : http://IP_DU_NAS:{PORT}", flush=True)
+        print(f"[site] site de gestion prêt : http://IP_DU_NAS:{PORT} "
+              + ("(protégé par mot de passe)" if PASSWORD else
+                 "(sans SITE_PASSWORD : réseau local seulement)"), flush=True)
     except Exception as ex:
         print(f"[site] site de gestion indisponible : {ac.why(ex)}", flush=True)
