@@ -315,12 +315,16 @@ $('form-recherche').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target), n = ++numRecherche, zone = $('resultats');
   zone.replaceChildren(info('Recherche en cours…'));
+  const lent = setTimeout(() => {
+    if (n === numRecherche) zone.replaceChildren(info('La base en ligne est lente à répondre. Nouvel essai en parallèle…'));
+  }, 5000);
   try {
     const r = await api('recherche?' + new URLSearchParams(f));
     if (n !== numRecherche) return;
     zone.replaceChildren(r.length ? h('div.grille', {}, r.map(carte))
       : info('Aucun résultat. Vérifie l\'orthographe ou essaie le titre original.'));
   } catch (err) { if (n === numRecherche) zone.replaceChildren(info(err.message, true)); }
+  finally { clearTimeout(lent); }
 };
 document.querySelectorAll('[name=type]').forEach(r => r.onchange = () => {
   if ($('form-recherche').q.value.trim()) $('form-recherche').requestSubmit();

@@ -28,6 +28,7 @@ import autoconfig as ac
 PORT = 8092
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 VERSIONS_TIMEOUT = aiohttp.ClientTimeout(total=180)  # tous les trackers sont interrogés en direct
+ESSAIS_MAX, ESSAI_SUIVANT = 3, 5  # recherche d'un titre : nombre d'essais, secondes avant d'en lancer un autre
 TORRENT_MAX = 20 * 1024 * 1024
 
 
@@ -192,22 +193,37 @@ def resume(genre, item):
 
 
 async def chercher(arr, terme):
-    """Radarr / Sonarr interrogent leur base sur Internet, qui échoue par moments : un second essai suffit souvent."""
-    for essai in (1, 2):
-        try:
-            return await arr._req("GET", f"{arr.kind}/lookup", params={"term": terme},
-                                  timeout=aiohttp.ClientTimeout(total=35))
-        except (asyncio.TimeoutError, aiohttp.ClientError, RuntimeError) as ex:
-            print(f"[site] recherche « {terme} » dans {arr.name}, essai {essai} : {ac.why(ex)}", flush=True)
-            if essai == 2:
-                if isinstance(ex, asyncio.TimeoutError):
-                    raise Refus(f"{arr.name} met trop de temps à répondre. Réessaie dans une minute.")
-                raise
-            await asyncio.sleep(1)
+    """La base en ligne de Radarr / Sonarr met parfois 30 s ou échoue, puis répond aussitôt à la demande suivante :
+    sans réponse au bout de 5 s on redemande en parallèle, et la première bonne réponse gagne."""
+    debut, essais, erreur = time.time(), {}, None
+    try:
+        while True:
+            if len(essais) < ESSAIS_MAX:
+                essais[asyncio.create_task(arr._req("GET", f"{arr.kind}/lookup", params={"term": terme},
+                                                    timeout=aiohttp.ClientTimeout(total=40)))] = len(essais) + 1
+            en_cours = [t for t in essais if not t.done()]
+            if not en_cours:
+                break
+            finis, _ = await asyncio.wait(en_cours, timeout=ESSAI_SUIVANT if len(essais) < ESSAIS_MAX else None,
+                                          return_when=asyncio.FIRST_COMPLETED)
+            for t in finis:
+                if not t.exception():
+                    print(f"[site] recherche « {terme} » dans {arr.name} : {len(t.result())} en "
+                          f"{time.time() - debut:.1f} s (essai {essais[t]} sur {len(essais)})", flush=True)
+                    return t.result()
+                erreur = t.exception()
+                print(f"[site] recherche « {terme} » dans {arr.name}, essai {essais[t]} : {ac.why(erreur)}", flush=True)
+                await asyncio.sleep(1)
+    finally:
+        for t in essais:
+            t.cancel()
+    if isinstance(erreur, asyncio.TimeoutError):
+        raise Refus(f"La base en ligne de {arr.name} met trop de temps à répondre. Réessaie dans une minute.")
+    raise erreur
 
 
 # La base de films / séries est sur Internet et répond en 1 à 30 s : on garde ce qu'elle a déjà donné.
-TITRES_DUREE = 3600
+TITRES_DUREE = 24 * 3600
 titres = {}   # (film/série, texte cherché) -> (heure, fiches)
 fiches = {}   # (film/série, identifiant tmdb ou tvdb) -> (heure, fiche)
 
@@ -232,7 +248,7 @@ async def recherche(request):
     genre, titre = request.query.get("type"), request.query.get("q", "").strip()
     if not titre:
         raise Refus("Tape un titre.")
-    arr, champ, debut = arr_de(genre), ref_de(genre), time.time()
+    arr, champ = arr_de(genre), ref_de(genre)
     trouves = recent(titres, (genre, titre.lower()))
     if trouves is None:
         trouves = (await chercher(arr, titre))[:30]
@@ -240,7 +256,6 @@ async def recherche(request):
             memoriser(titres, (genre, titre.lower()), trouves)
             for i in trouves:
                 memoriser(fiches, (genre, i.get(champ)), i)
-        print(f"[site] recherche « {titre} » dans {arr.name} : {len(trouves)} en {time.time() - debut:.1f} s", flush=True)
     else:  # ce qui est dans la médiathèque a pu changer depuis : relu sur place, c'est immédiat
         presents = {i.get(champ): i for i in await arr._req("GET", arr.kind)}
         trouves = [presents.get(i.get(champ)) or {**i, "id": 0, "hasFile": False, "statistics": {}} for i in trouves]
