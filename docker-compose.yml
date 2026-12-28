@@ -36,6 +36,8 @@ services:
       - "${CONFIG_DIR}:/cfg:ro"
       - "${MEDIA_DIR:?MEDIA_DIR manquant dans .env}:/data:ro"
       - "${CONFIG_DIR}/arr-bot-data:/state"
+    ports:
+      - "8092:8092"           # site web de gestion (jamais ouvert sur la box : réseau local ou tunnel Cloudflare)
     depends_on:
       - radarr
       - sonarr

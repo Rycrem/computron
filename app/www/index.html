@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<title>Computron</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+:root {
+  --fond: #0e2329; --carte: #16323a; --creux: #0a1a1f; --trait: #2a4b54;
+  --texte: #eef6f7; --doux: #a3bfc5; --action: #2fb8cc; --sur-action: #06242a;
+  --or: #f5c431; --bon: #5fd39a; --alerte: #ff8f8f;
+  --rayon: 10px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --fond: #e9f3f5; --carte: #ffffff; --creux: #dbe9ec; --trait: #bfd5da;
+    --texte: #12272d; --doux: #4a666d; --action: #0f7485; --sur-action: #ffffff;
+    --or: #8a6200; --bon: #14713f; --alerte: #b3202d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+h1, h2, h3, p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--or); outline-offset: 2px; }
+
+.cadre { max-width: 1080px; margin: 0 auto; padding-inline: 16px; }
+.barre { position: sticky; top: 0; z-index: 2; background: var(--fond); border-bottom: 1px solid var(--trait); }
+.barre .cadre { display: flex; align-items: center; gap: 10px; }
+.barre img { width: 32px; height: 32px; }
+.barre h1 { font-size: 1.1rem; font-weight: 700; margin-right: 14px; }
+.debits { margin-left: auto; white-space: pre; font-variant-numeric: tabular-nums; font-size: .9rem; color: var(--doux); }
+[role=tablist] { display: flex; gap: 4px; }
+[role=tab] { background: none; border: 0; border-bottom: 3px solid transparent; padding: 17px 10px 14px; cursor: pointer; color: var(--doux); font-weight: 600; white-space: nowrap; }
+[role=tab][aria-selected=true] { color: var(--texte); border-color: var(--action); }
+.plus { flex: none; }
+#connexion { max-width: 360px; margin: 14vh auto 0; }
+#connexion img { width: 64px; height: 64px; }
+#connexion h2 { margin-top: 10px; }
+footer { margin-top: 40px; }
+main { padding-block: 24px 64px; }
+
+.b { border: 1px solid var(--trait); background: var(--carte); border-radius: 8px; padding: 8px 14px; min-height: 42px; cursor: pointer; font-weight: 600; }
+.b:hover { border-color: var(--action); }
+.b.fort { background: var(--action); border-color: var(--action); color: var(--sur-action); }
+.b.danger { color: var(--alerte); }
+.b:disabled { opacity: .55; cursor: default; }
+input[type=search], input[type=password], select, textarea { width: 100%; min-height: 46px; border: 1px solid var(--trait); background: var(--creux); border-radius: 8px; padding: 10px 12px; }
+
+.chercher { display: flex; gap: 10px; flex-wrap: wrap; }
+.chercher input { flex: 1 1 260px; width: auto; }
+.choix { display: inline-flex; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
+.choix label { cursor: pointer; }
+.choix input { position: absolute; opacity: 0; pointer-events: none; }
+.choix span { display: block; padding: 10px 16px; font-weight: 600; color: var(--doux); }
+.choix input:checked + span { background: var(--action); color: var(--sur-action); }
+.choix input:focus-visible + span { outline: 3px solid var(--or); outline-offset: -3px; }
+
+.info { color: var(--doux); padding-block: 28px; max-width: 60ch; }
+.info.erreur { color: var(--alerte); }
+.grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 20px 14px; margin-top: 22px; align-items: start; }
+.titre { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; border-radius: var(--rayon); }
+.affiche { display: grid; place-items: center; aspect-ratio: 2/3; width: 100%; object-fit: cover; background: var(--carte); border-radius: var(--rayon); padding: 0; color: var(--doux); text-align: center; overflow: hidden; }
+.titre:hover .affiche { box-shadow: 0 0 0 3px var(--action); }
+.titre strong { display: block; margin-top: 8px; line-height: 1.3; overflow-wrap: anywhere; }
+.titre small, .meta { color: var(--doux); font-size: .9rem; }
+.ok { color: var(--bon); } .attente { color: var(--or); } .mal { color: var(--alerte); }
+
+.bilan { display: flex; flex-wrap: wrap; gap: 4px 28px; color: var(--doux); margin-bottom: 16px; }
+.bilan b { color: var(--texte); font-variant-numeric: tabular-nums; }
+.liste { display: grid; gap: 10px; }
+.torrent { background: var(--carte); border-radius: var(--rayon); padding: 14px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; }
+.torrent h3 { font-size: 1rem; line-height: 1.35; overflow-wrap: anywhere; }
+.torrent .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.torrent .large { grid-column: 1 / -1; }
+.jauge { height: 8px; border-radius: 4px; background: var(--creux); overflow: hidden; }
+.jauge i { display: block; height: 100%; background: var(--action); border-radius: 4px; }
+.jauge.or i { background: var(--or); }
+.meta { display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; }
+
+dialog { border: 1px solid var(--trait); border-radius: 14px; background: var(--fond); color: var(--texte); padding: 22px; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; }
+dialog::backdrop { background: rgb(4 14 17 / .7); }
+dialog.petit { width: min(520px, calc(100vw - 24px)); }
+dialog h2 { font-size: 1.35rem; line-height: 1.25; overflow-wrap: anywhere; }
+.haut { display: flex; gap: 12px; align-items: start; justify-content: space-between; margin-bottom: 14px; }
+.haut .boutons { flex: none; flex-wrap: nowrap; }
+.fiche { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 20px; }
+.fiche p { margin-top: 10px; max-width: 65ch; }
+.boutons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.lignes { margin-top: 20px; display: grid; }
+.ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--trait); }
+.ligne strong { overflow-wrap: anywhere; font-weight: 600; line-height: 1.35; display: block; }
+.ligne .boutons { margin: 0; }
+summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+.champ { display: grid; gap: 6px; margin-top: 16px; }
+.champ > span, .champ > label { font-weight: 600; }
+.depot { border: 2px dashed var(--trait); border-radius: 8px; padding: 14px; }
+.tri { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.tri input { flex: 1 1 200px; width: auto; } .tri select { width: auto; }
+#messages { position: fixed; inset: auto 0 20px; margin: 0 auto; border: 0; background: none; padding: 0; width: min(520px, calc(100vw - 24px)); overflow: visible; }
+#messages p { background: var(--texte); color: var(--fond); border-radius: 8px; padding: 12px 16px; margin-top: 8px; font-weight: 600; overflow-wrap: anywhere; }
+body.survol::after { content: "Dépose le fichier .torrent"; position: fixed; inset: 12px; z-index: 9; display: grid; place-items: center; border: 4px dashed var(--or); border-radius: 14px; background: rgb(4 14 17 / .85); color: #fff; font-size: 1.4rem; font-weight: 700; pointer-events: none; }
+
+@media (max-width: 620px) {
+  .barre .cadre { flex-wrap: wrap; gap: 0 10px; padding: 10px 6px 0; }
+  .barre img { margin-left: 10px; }
+  .debits { margin-right: 10px; font-size: .82rem; }
+  [role=tablist] { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0; }
+  [role=tab] { padding: 10px 5px 9px; font-size: clamp(.78rem, 3.7vw, .94rem); }
+  .plus { position: fixed; right: 16px; bottom: 18px; box-shadow: 0 3px 12px rgb(0 0 0 / .4); }
+  main { padding-bottom: 96px; }
+  .grille { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 16px 10px; }
+  .fiche { grid-template-columns: 92px minmax(0, 1fr); gap: 14px; }
+  .torrent { grid-template-columns: minmax(0, 1fr); }
+  .torrent .actions { justify-content: flex-start; }
+  .ligne { grid-template-columns: minmax(0, 1fr); }
+  dialog { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<header class="barre" id="barre"><div class="cadre">
+  <img src="/logo.svg" alt=""><h1>Computron</h1>
+  <div role="tablist" aria-label="Rubriques">
+    <button role="tab" id="t-chercher" aria-controls="p-chercher">Chercher</button>
+    <button role="tab" id="t-encours" aria-controls="p-encours">En cours</button>
+    <button role="tab" id="t-partage" aria-controls="p-partage">Partage</button>
+    <button role="tab" id="t-media" aria-controls="p-media">Médiathèque</button>
+  </div>
+  <div class="debits" id="debits" title="Réception et envoi">↓ 0 o/s  ↑ 0 o/s</div>
+  <button class="b fort plus" id="ouvrir-ajout">Ajouter un torrent</button>
+</div></header>
+
+<form id="connexion" class="cadre" hidden>
+  <img src="/logo.svg" alt=""><h2>Computron</h2>
+  <div class="champ"><label for="mdp">Mot de passe</label>
+    <input type="password" id="mdp" autocomplete="current-password" required></div>
+  <p id="erreur-connexion" class="mal" role="alert"></p>
+  <div class="boutons"><button class="b fort">Se connecter</button></div>
+</form>
+<main class="cadre" id="contenu">
+  <section role="tabpanel" id="p-chercher" aria-labelledby="t-chercher">
+    <form class="chercher" id="form-recherche">
+      <div class="choix" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="type" value="film" checked><span>Film</span></label>
+        <label><input type="radio" name="type" value="serie"><span>Série</span></label>
+      </div>
+      <input type="search" name="q" placeholder="Titre du film ou de la série" aria-label="Titre" required autocomplete="off">
+      <button class="b fort">Chercher</button>
+    </form>
+    <div id="resultats" aria-live="polite"><p class="info">Cherche un titre, puis laisse Computron prendre la meilleure version ou choisis-la toi-même dans la liste.</p></div>
+  </section>
+  <section role="tabpanel" id="p-encours" aria-labelledby="t-encours" hidden></section>
+  <section role="tabpanel" id="p-partage" aria-labelledby="t-partage" hidden></section>
+  <section role="tabpanel" id="p-media" aria-labelledby="t-media" hidden>
+    <div class="chercher">
+      <div class="choix" role="radiogroup" aria-label="Type">
+        <label><input type="radio" name="media" value="film" checked><span>Films</span></label>
+        <label><input type="radio" name="media" value="serie"><span>Séries</span></label>
+      </div>
+      <input type="search" id="filtre-media" placeholder="Filtrer par titre" aria-label="Filtrer par titre">
+      <label class="b"><input type="checkbox" id="manquants"> Incomplets seulement</label>
+    </div>
+    <div id="liste-media"></div>
+  </section>
+  <footer><button class="b" id="deconnexion" hidden>Se déconnecter</button></footer>
+</main>
+
+<dialog id="fiche" aria-label="Fiche du titre"></dialog>
+<dialog id="confirmer" class="petit" aria-label="Confirmation"></dialog>
+<dialog id="ajout" class="petit" aria-labelledby="ajout-titre">
+  <form id="form-ajout">
+    <div class="haut"><h2 id="ajout-titre">Ajouter un torrent</h2><button type="button" class="b" id="fermer-ajout">Fermer</button></div>
+    <div class="champ"><label for="liens">Lien</label>
+      <textarea id="liens" name="liens" rows="3" placeholder="magnet:?… ou https://…/fichier.torrent (un par ligne)"></textarea></div>
+    <div class="champ"><label for="fichiers">Ou fichier .torrent</label>
+      <input class="depot" type="file" id="fichiers" name="fichiers" accept=".torrent,application/x-bittorrent" multiple></div>
+    <div class="champ"><label for="rangement">Une fois terminé</label>
+      <select id="rangement" name="rangement">
+        <option value="aucun">Laisser dans Téléchargements</option>
+        <option value="film">Ranger avec les films (Radarr)</option>
+        <option value="serie">Ranger avec les séries (Sonarr)</option>
+      </select>
+      <small class="meta" id="aide-rangement" hidden>Le titre doit déjà être dans ta médiathèque, sinon le fichier restera dans Téléchargements.</small></div>
+    <div id="erreurs-ajout" class="mal" role="alert"></div>
+    <div class="boutons"><button class="b fort" id="envoyer-ajout">Ajouter</button></div>
+  </form>
+</dialog>
+<div id="messages" popover="manual" role="status"></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// Les noms de torrents viennent d'Internet : toujours insérés comme texte, jamais comme HTML
+function h(balise, props = {}, ...enfants) {
+  const [nom, ...classes] = balise.split('.');
+  const e = document.createElement(nom);
+  if (classes.length) e.className = classes.join(' ');
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') e.style.cssText = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...enfants.flat().filter(x => x != null && x !== false));
+  return e;
+}
+const info = (texte, erreur) => h('p.info' + (erreur ? '.erreur' : ''), {}, texte);
+
+async function api(chemin, donnees) {
+  const o = donnees === undefined ? {} : {
+    method: 'POST', headers: { 'X-Computron': '1' },
+    body: donnees instanceof FormData ? donnees : JSON.stringify(donnees),
+  };
+  let r;
+  try { r = await fetch('/api/' + chemin, o); }
+  catch { throw new Error('Computron ne répond pas. Vérifie que le conteneur arr-bot tourne.'); }
+  const j = await r.json().catch(() => ({ erreur: `Erreur ${r.status}` }));
+  if (r.status === 401) verrouiller(true);
+  if (!r.ok) throw new Error(j.erreur || `Erreur ${r.status}`);
+  return j;
+}
+
+// ---------- Connexion ----------
+let verrou = false;
+function verrouiller(oui) {
+  if (verrou === oui) return;
+  verrou = oui;
+  $('connexion').hidden = !oui; $('barre').hidden = $('contenu').hidden = oui;
+  if (oui) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('mdp').focus(); }
+}
+$('connexion').onsubmit = async e => {
+  e.preventDefault();
+  $('erreur-connexion').textContent = '';
+  try {
+    await api('connexion', { mot_de_passe: $('mdp').value });
+    $('mdp').value = ''; verrouiller(false); actualiser(); aller(onglet);
+  } catch (err) { $('erreur-connexion').textContent = err.message; }
+};
+$('deconnexion').onclick = async () => { await api('deconnexion', {}).catch(() => {}); location.reload(); };
+
+function dire(texte) {
+  const m = $('messages'), p = h('p', {}, texte);
+  if (m.matches(':popover-open')) m.hidePopover();  // repasse au-dessus des fenêtres ouvertes
+  m.append(p); m.showPopover();
+  setTimeout(() => { p.remove(); if (!m.children.length) m.hidePopover(); }, 5000);
+}
+
+// Bouton occupé pendant l'action ; l'erreur s'affiche en bas de l'écran
+const agir = f => async ev => {
+  const b = ev.currentTarget;
+  b.disabled = true;
+  try { await f(); } catch (e) { dire(e.message); } finally { b.disabled = false; }
+};
+const bouton = (texte, f, classes = '', props = {}) => h('button.b' + classes, { type: 'button', onclick: agir(f), ...props }, texte);
+
+const nombre = (n, d = 1) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
+function poids(o) {
+  let i = 0;
+  while (o >= 1024 && i < 4) { o /= 1024; i++; }
+  return `${nombre(o, i < 3 ? 0 : 1)} ${['o', 'Ko', 'Mo', 'Go', 'To'][i]}`;
+}
+function duree(s) {
+  const j = Math.floor(s / 86400), he = Math.floor(s % 86400 / 3600), m = Math.ceil(s % 3600 / 60);
+  return j ? `${j} j` + (he ? ` ${he} h` : '') : he ? `${he} h ${m} min` : `${m} min`;
+}
+
+// ---------- Onglets ----------
+const ONGLETS = ['chercher', 'encours', 'partage', 'media'];
+let onglet;
+function aller(nom, focus) {
+  onglet = ONGLETS.includes(nom) ? nom : 'chercher';
+  for (const o of ONGLETS) {
+    $('p-' + o).hidden = o !== onglet;
+    $('t-' + o).setAttribute('aria-selected', o === onglet);
+    $('t-' + o).tabIndex = o === onglet ? 0 : -1;
+  }
+  if (focus) $('t-' + onglet).focus();
+  history.replaceState(null, '', '#' + onglet);
+  if (onglet === 'media') chargerMedia();
+  else if (onglet !== 'chercher') actualiser();
+}
+ONGLETS.forEach((o, i) => {
+  $('t-' + o).onclick = () => aller(o);
+  $('t-' + o).onkeydown = e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (d) aller(ONGLETS[(i + d + ONGLETS.length) % ONGLETS.length], true);
+  };
+});
+
+// ---------- Affiches ----------
+function affiche(t) {
+  const vide = () => h('div.affiche', { 'aria-hidden': 'true' }, t.type === 'film' ? 'Film' : 'Série');
+  if (!/^https?:/.test(t.affiche || '')) return vide();
+  const src = t.affiche.replace('image.tmdb.org/t/p/original', 'image.tmdb.org/t/p/w342');
+  const img = h('img.affiche', { src, alt: '', loading: 'lazy' });
+  img.onerror = () => img.replaceWith(vide());
+  return img;
+}
+function presence(t) {
+  if (!t.id) return null;
+  if (t.type === 'film') return t.presents ? h('span.ok', {}, 'Dans ta médiathèque') : h('span.attente', {}, 'Pas encore téléchargé');
+  return h('span.' + (t.total && t.presents >= t.total ? 'ok' : 'attente'), {}, `${t.presents} épisode${t.presents > 1 ? 's' : ''} sur ${t.total}`);
+}
+const carte = t => h('button.titre', { type: 'button', onclick: () => ouvrirFiche(t) },
+  affiche(t), h('strong', {}, t.titre), h('small', {}, [t.annee, presence(t)].filter(Boolean).flatMap((x, i) => i ? [' · ', x] : [x])));
+
+// ---------- Recherche ----------
+let numRecherche = 0;
+$('form-recherche').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target), n = ++numRecherche, zone = $('resultats');
+  zone.replaceChildren(info('Recherche en cours…'));
+  try {
+    const r = await api('recherche?' + new URLSearchParams(f));
+    if (n !== numRecherche) return;
+    zone.replaceChildren(r.length ? h('div.grille', {}, r.map(carte))
+      : info('Aucun résultat. Vérifie l\'orthographe ou essaie le titre original.'));
+  } catch (err) { if (n === numRecherche) zone.replaceChildren(info(err.message, true)); }
+};
+document.querySelectorAll('[name=type]').forEach(r => r.onchange = () => {
+  if ($('form-recherche').q.value.trim()) $('form-recherche').requestSubmit();
+});
+
+// ---------- Fiche d'un titre ----------
+const fiche = $('fiche');
+let numFiche = 0;  // ignore les réponses arrivées après un changement d'écran
+fiche.addEventListener('close', () => { numFiche++; if (onglet === 'media') chargerMedia(); });
+
+function enTete(texte, retour) {
+  return h('div.haut', {}, h('h2', {}, texte), h('div.boutons', { style: 'margin:0' },
+    retour && h('button.b', { type: 'button', onclick: retour }, 'Retour'),
+    h('button.b', { type: 'button', onclick: () => fiche.close() }, 'Fermer')));
+}
+
+function ouvrirFiche(t) {
+  const n = ++numFiche, serie = t.type === 'serie', saisons = h('div.lignes');
+  const auto = async () => { const r = await api('demander', { type: t.type, ref: t.ref, auto: true }); t.id = r.id; dire(`${t.titre} : ${r.message}`); fiche.close(); };
+  const inscrire = async () => { if (!t.id) t.id = (await api('demander', { type: t.type, ref: t.ref, auto: false })).id; };
+  const choisir = async () => {
+    await inscrire();
+    if (n !== numFiche) return;
+    if (serie) await montrerSaisons(t, saisons, n); else montrerVersions(t);
+  };
+  fiche.replaceChildren(enTete(t.titre + (t.annee ? ` (${t.annee})` : '')),
+    h('div.fiche', {}, affiche(t), h('div', {},
+      h('div.meta', {}, presence(t), t.anime && 'Anime', t.duree > 0 && `${t.duree} min`, t.taille > 0 && poids(t.taille)),
+      h('p', {}, t.resume || 'Pas de résumé.'),
+      h('div.boutons', {},
+        bouton(serie ? 'Télécharger toute la série' : 'Télécharger la meilleure version', auto, '.fort'),
+        !(serie && t.id) && bouton(serie ? 'Choisir une saison' : 'Choisir la version', choisir),
+        t.id && bouton('Retirer', () => retirerTitre(t), '.danger')))),
+    saisons);
+  if (!fiche.open) fiche.showModal();
+  fiche.scrollTop = 0;
+  if (serie && t.id) montrerSaisons(t, saisons, n).catch(e => saisons.replaceChildren(info(e.message, true)));
+}
+
+async function montrerSaisons(t, zone, n) {
+  zone.replaceChildren(info('Chargement des saisons…'));
+  let s;
+  // Une série tout juste ajoutée met quelques secondes à recevoir ses épisodes
+  for (let i = 0; i < 6; i++) {
+    s = await api('saisons?id=' + t.id);
+    if (n !== numFiche) return;
+    if (s.some(x => x.total)) break;
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  zone.replaceChildren(...s.map(x => h('div.ligne', {},
+    h('div', {}, h('strong', {}, x.numero ? `Saison ${x.numero}` : 'Épisodes spéciaux'),
+      h('span.meta', {}, h('span' + (x.total && x.presents >= x.total ? '.ok' : ''), {}, `${x.presents} sur ${x.total} épisodes`))),
+    h('div.boutons', {},
+      bouton('Meilleure version', async () => dire(`Saison ${x.numero} : ` + (await api('saison', { id: t.id, saison: x.numero })).message)),
+      bouton('Choisir la version', async () => montrerVersions(t, x.numero))))));
+}
+
+async function montrerVersions(t, saison) {
+  const n = ++numFiche;
+  const titre = t.titre + (saison === undefined ? '' : saison ? `, saison ${saison}` : ', épisodes spéciaux');
+  const zone = h('div', { 'aria-live': 'polite' }, info('Interrogation des trackers en direct. Cela peut prendre une à deux minutes.'));
+  fiche.replaceChildren(enTete(titre, () => ouvrirFiche(t)), zone);
+  fiche.scrollTop = 0;
+  let liste;
+  try {
+    const q = 'versions?' + new URLSearchParams({ type: t.type, id: t.id, ...(saison === undefined ? {} : { saison }) });
+    do { liste = await api(q); } while (liste.attente && n === numFiche);
+  } catch (e) { if (n === numFiche) zone.replaceChildren(info(e.message, true), bouton('Réessayer', async () => { montrerVersions(t, saison); })); return; }
+  if (n !== numFiche) return;
+  if (!liste.length) return zone.replaceChildren(info('Aucune version trouvée sur tes trackers pour le moment.'));
+
+  const ligne = v => h('div.ligne', {}, h('div', {}, h('strong', {}, v.nom),
+    h('span.meta', {}, h('b', {}, v.qualite), h('span', {}, poids(v.taille)),
+      v.seeders != null && h('span.' + (v.seeders >= 10 ? 'ok' : v.seeders ? 'attente' : 'mal'), {}, `${v.seeders} seeder${v.seeders > 1 ? 's' : ''}`),
+      h('span', {}, v.langues.join(', ')), h('span', {}, v.tracker), v.age != null && h('span', {}, `${v.age} j`)),
+    v.refus.length > 0 && h('span.meta.mal', {}, v.refus.join(' · '))),
+    bouton('Télécharger', async () => {
+      const r = await api('prendre', { type: t.type, id: t.id, guid: v.guid, indexeur: v.indexeur });
+      dire(r.message + ' : ' + v.nom); fiche.close(); aller('encours');
+    }, v.refus.length ? '' : '.fort'));
+  const filtre = h('input', { type: 'search', placeholder: 'Filtrer : 1080p, MULTI, VOSTFR…', 'aria-label': 'Filtrer les versions', oninput: rendre });
+  const tri = h('select', { 'aria-label': 'Trier', onchange: rendre },
+    h('option', { value: '' }, 'Conseillées d\'abord'), h('option', { value: 'seeders' }, 'Plus de seeders'),
+    h('option', { value: '-taille' }, 'Plus légères'), h('option', { value: 'taille' }, 'Plus lourdes'));
+  const corps = h('div');
+  zone.replaceChildren(h('div.tri', {}, filtre, tri), corps);
+  function rendre() {
+    const mots = filtre.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const vues = liste.filter(v => { const s = [v.nom, v.qualite, v.tracker, ...v.langues].join(' ').toLowerCase(); return mots.every(m => s.includes(m)); });
+    if (tri.value) { const c = tri.value.replace('-', ''), sens = tri.value[0] === '-' ? 1 : -1; vues.sort((a, b) => sens * ((a[c] || 0) - (b[c] || 0))); }
+    const bonnes = vues.filter(v => !v.refus.length), autres = vues.filter(v => v.refus.length);
+    corps.replaceChildren(h('div.lignes', {}, bonnes.length ? bonnes.map(ligne) : info(autres.length ? 'Aucune version ne respecte tes réglages. Tu peux quand même en prendre une ci-dessous.' : 'Rien ne correspond à ce filtre.')),
+      ...(autres.length ? [h('details', { open: !bonnes.length }, h('summary', {}, `Versions écartées par tes réglages (${autres.length})`), autres.map(ligne))] : []));
+  }
+  rendre();
+}
+
+// ---------- Confirmation ----------
+function demanderChoix(titre, texte, choix) {
+  const d = $('confirmer');
+  d.replaceChildren(h('h2', {}, titre), h('p', { style: 'margin-top:10px' }, texte),
+    h('div.boutons', {}, choix.map(([nom, f, classes]) => bouton(nom, async () => { await f(); d.close(); }, classes)),
+      h('button.b', { type: 'button', autofocus: true, onclick: () => d.close() }, 'Ne rien changer')));
+  d.showModal();
+}
+function retirerTitre(t) {
+  const faire = fichiers => async () => {
+    await api('mediatheque/retirer', { type: t.type, id: t.id, fichiers });
+    dire(`${t.titre} retiré`); t.id = null; t.presents = 0; t.taille = 0; fiche.close();
+  };
+  demanderChoix(`Retirer « ${t.titre} » ?`, t.presents
+    ? 'Le titre ne sera plus suivi. Tu peux garder les fichiers sur le NAS ou les supprimer définitivement.'
+    : 'Le titre ne sera plus suivi ni recherché.',
+    t.presents ? [['Garder les fichiers', faire(false), ''], ['Supprimer les fichiers', faire(true), '.danger']]
+      : [['Retirer', faire(false), '.danger']]);
+}
+
+// ---------- Torrents ----------
+const ETATS = {
+  downloading: 'Téléchargement', forcedDL: 'Téléchargement', metaDL: 'Récupération des informations', forcedMetaDL: 'Récupération des informations',
+  stalledDL: 'Aucune source pour le moment', queuedDL: 'En file d\'attente', pausedDL: 'En pause', stoppedDL: 'En pause',
+  checkingDL: 'Vérification', checkingUP: 'Vérification', checkingResumeData: 'Vérification', moving: 'Déplacement',
+  error: 'Erreur (disque plein ou droits ?)', missingFiles: 'Fichiers manquants',
+  uploading: 'Envoi en cours', forcedUP: 'Envoi en cours', stalledUP: 'En partage, personne ne télécharge', queuedUP: 'Partage en attente',
+  pausedUP: 'Partage arrêté', stoppedUP: 'Partage arrêté',
+};
+const arrete = t => /^(paused|stopped)/.test(t.etat), enErreur = t => ['error', 'missingFiles'].includes(t.etat);
+const action = (t, a) => async () => { dire((await api('torrents/action', { hash: t.hash, action: a })).message); setTimeout(actualiser, 400); };
+
+function ligneEnCours(t) {
+  const etat = h('span' + (enErreur(t) ? '.mal' : t.etat === 'stalledDL' ? '.attente' : ''), {}, ETATS[t.etat] || t.etat);
+  return h('article.torrent', {}, h('h3', {}, t.nom),
+    h('div.actions', {},
+      arrete(t) ? bouton('Reprendre', action(t, 'reprendre'), '', { 'data-cle': t.hash + 'p' }) : bouton('Pause', action(t, 'pause'), '', { 'data-cle': t.hash + 'p' }),
+      bouton('Annuler…', async () => demanderChoix('Annuler ce téléchargement ?',
+        t.nom + (t.prive && t.telecharge ? '. Attention : ce tracker est privé et une partie est déjà téléchargée, l\'annuler peut compter comme « hit and run ».' : ''),
+        [['Prendre une autre version', action(t, 'autre_version'), '.fort'], ['Annuler et retirer le titre', action(t, 'annuler'), '.danger']]), '', { 'data-cle': t.hash + 'a' })),
+    h('div.jauge.large', { role: 'progressbar', 'aria-label': 'Progression', 'aria-valuenow': Math.floor(t.progres * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${t.progres * 100}%` })),
+    h('div.meta.large', {}, h('b', {}, `${nombre(Math.floor(t.progres * 1000) / 10)} %`), etat, h('span', {}, `${poids(t.taille * t.progres)} sur ${poids(t.taille)}`),
+      t.recu > 0 && h('span', {}, `↓ ${poids(t.recu)}/s`), t.recu > 0 && t.reste > 0 && t.reste < 8640000 && h('span', {}, `encore ${duree(t.reste)}`),
+      h('span', {}, `${t.seeders} seeder${t.seeders > 1 ? 's' : ''}` + (t.seeders_total >= 0 ? ` sur ${t.seeders_total}` : ''))));
+}
+
+function lignePartage(t, hnr) {
+  const part = t.du ? Math.min(1, Math.max(t.partage / (hnr.jours * 86400), t.ratio / hnr.ratio)) : 1;
+  const retirer = async () => demanderChoix('Retirer ce torrent ?', t.nom + (t.sans_copie
+    ? '. Attention : il n\'est rangé nulle part ailleurs, supprimer ses fichiers les efface pour de bon.' : t.a_ranger
+    ? '. Attention : il n\'est pas encore rangé dans la médiathèque, il ne le sera plus si tu le retires.'
+    : '. La copie rangée dans Films, Séries ou Anims n\'est pas touchée.'),
+    [['Garder les fichiers téléchargés', action(t, 'retirer'), ''], ['Supprimer aussi les fichiers', action(t, 'retirer_fichiers'), '.danger']]);
+  return h('article.torrent', {}, h('h3', {}, t.nom),
+    h('div.actions', {}, arrete(t) && bouton('Reprendre le partage', action(t, 'reprendre'), '', { 'data-cle': t.hash + 'p' }),
+      !t.du && bouton('Retirer…', retirer, '', { 'data-cle': t.hash + 'r' })),
+    t.du > 0 && h('div.jauge.or.large', { role: 'progressbar', 'aria-label': 'Partage obligatoire', 'aria-valuenow': Math.floor(part * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${part * 100}%` })),
+    h('div.meta.large', {}, h('b', {}, `Ratio ${nombre(t.ratio, 2)}`),
+      h('span' + (enErreur(t) || (arrete(t) && t.du) ? '.mal' : t.envoi ? '.ok' : ''), {}, (ETATS[t.etat] || t.etat) + (t.envoi ? ` à ${poids(t.envoi)}/s` : '')),
+      h('span', {}, `${poids(t.envoye)} envoyés, taille ${poids(t.taille)}`), h('span', {}, `partagé depuis ${duree(t.partage)}`),
+      t.leechers > 0 && h('span', {}, `${t.leechers} connecté${t.leechers > 1 ? 's' : ''}`),
+      t.du > 0 && h('span.attente', {}, `à garder encore ${duree(t.du)} (ou ratio ${nombre(hnr.ratio, 2)})`),
+      t.a_ranger && h('span.attente', {}, 'pas encore rangé dans la médiathèque')));
+}
+
+function remplir(zone, ...contenu) {  // garde le focus clavier malgré le rafraîchissement
+  const cle = zone.contains(document.activeElement) && document.activeElement.dataset.cle;
+  zone.replaceChildren(...contenu);
+  if (cle) zone.querySelector(`[data-cle="${CSS.escape(cle)}"]`)?.focus();
+}
+const somme = (l, c) => l.reduce((a, t) => a + t[c], 0);
+
+let numActu = 0;
+async function actualiser() {
+  const n = ++numActu;
+  try {
+    const { torrents, hnr, protege } = await api('torrents');
+    if (n !== numActu) return;
+    $('deconnexion').hidden = !protege;
+    const cours = torrents.filter(t => t.progres < 1), finis = torrents.filter(t => t.progres >= 1);
+    finis.sort((a, b) => b.envoi - a.envoi);
+    $('t-encours').textContent = 'En cours' + (cours.length ? ` (${cours.length})` : '');
+    $('t-partage').textContent = 'Partage' + (finis.length ? ` (${finis.length})` : '');
+    $('debits').textContent = `↓ ${poids(somme(torrents, 'recu'))}/s  ↑ ${poids(somme(torrents, 'envoi'))}/s`;
+    // Un bouton occupé (action en route) ne doit pas être remplacé sous le doigt
+    if (!document.querySelector('.torrent button:disabled')) {
+      remplir($('p-encours'), ...(cours.length ? [h('div.liste', {}, cours.map(ligneEnCours))]
+        : [info('Aucun téléchargement en cours. Cherche un titre ou ajoute un torrent pour commencer.')]));
+      remplir($('p-partage'), ...(finis.length ? [h('div.bilan', {},
+        h('span', {}, h('b', {}, String(finis.filter(t => !arrete(t) && !enErreur(t)).length)), ' en partage'), h('span', {}, h('b', {}, poids(somme(finis, 'envoi')) + '/s'), ' en envoi'),
+        h('span', {}, h('b', {}, poids(somme(finis, 'envoye'))), ' envoyés'), h('span', {}, h('b', {}, String(finis.filter(t => t.du).length)), ' à garder pour les trackers privés')),
+        h('div.liste', {}, finis.map(t => lignePartage(t, hnr)))] : [info('Rien en partage. Les téléchargements terminés apparaîtront ici.')]));
+    }
+  } catch (e) {
+    if (n !== numActu) return;
+    remplir($('p-encours'), info(e.message, true)); remplir($('p-partage'), info(e.message, true));
+  }
+}
+(async function boucle() {
+  if (!document.hidden && !verrou) await actualiser();
+  setTimeout(boucle, ['encours', 'partage'].includes(onglet) ? 3000 : 10000);
+})();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !verrou) actualiser(); });
+
+// ---------- Médiathèque ----------
+let media = [], numMedia = 0;
+function rendreMedia() {
+  const q = $('filtre-media').value.trim().toLowerCase(), manque = $('manquants').checked;
+  const vus = media.filter(t => t.titre.toLowerCase().includes(q) && (!manque || t.presents < t.total));
+  $('liste-media').replaceChildren(vus.length ? h('div.grille', {}, vus.map(carte))
+    : info(media.length ? 'Rien ne correspond à ce filtre.' : 'Rien ici pour le moment. Cherche un titre pour l\'ajouter.'));
+}
+async function chargerMedia() {
+  const n = ++numMedia;
+  if (!media.length) $('liste-media').replaceChildren(info('Chargement…'));
+  try {
+    const r = await api('mediatheque?type=' + document.querySelector('[name=media]:checked').value);
+    if (n === numMedia) { media = r; rendreMedia(); }
+  } catch (e) { if (n === numMedia) $('liste-media').replaceChildren(info(e.message, true)); }
+}
+document.querySelectorAll('[name=media]').forEach(r => r.onchange = () => { media = []; chargerMedia(); });
+$('filtre-media').oninput = $('manquants').onchange = rendreMedia;
+
+// ---------- Ajout d'un torrent ----------
+const ajout = $('ajout');
+$('ouvrir-ajout').onclick = () => { $('erreurs-ajout').replaceChildren(); ajout.showModal(); };
+$('fermer-ajout').onclick = () => ajout.close();
+$('rangement').onchange = e => { $('aide-rangement').hidden = e.target.value === 'aucun'; };
+$('form-ajout').onsubmit = async e => {
+  e.preventDefault();
+  const b = $('envoyer-ajout'), f = new FormData(e.target);
+  b.disabled = true; b.textContent = 'Ajout en cours…'; $('erreurs-ajout').replaceChildren();
+  try {
+    if (!$('fichiers').files.length) f.delete('fichiers');
+    const r = await api('torrents/ajouter', f);
+    if (r.ajoutes) dire(r.ajoutes > 1 ? `${r.ajoutes} torrents ajoutés` : 'Torrent ajouté');
+    if (r.erreurs.length) $('erreurs-ajout').replaceChildren(...r.erreurs.map(x => h('p', {}, `${x.nom} : ${x.erreur}`)));
+    else { e.target.reset(); $('aide-rangement').hidden = true; ajout.close(); aller('encours'); }
+  } catch (err) { $('erreurs-ajout').textContent = err.message; }
+  finally { b.disabled = false; b.textContent = 'Ajouter'; }
+};
+
+// Glisser un fichier .torrent n'importe où sur la page
+const avecFichier = e => e.dataTransfer?.types.includes('Files');
+addEventListener('dragover', e => { if (avecFichier(e)) { e.preventDefault(); document.body.classList.add('survol'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('survol'); });
+addEventListener('drop', e => {
+  document.body.classList.remove('survol');
+  if (!avecFichier(e)) return;
+  e.preventDefault();
+  $('fichiers').files = e.dataTransfer.files;
+  if (!ajout.open) $('ouvrir-ajout').click();
+});
+
+aller(location.hash.slice(1));
+</script>
+</body>
+</html>

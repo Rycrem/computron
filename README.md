@@ -39,6 +39,31 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 
 <sub>Illustrations reconstituées à partir des messages du bot, avec des données d'exemple.</sub>
 
+### Le site web
+
+Ouvre `http://IP_DU_NAS:8092` depuis ton réseau, sur ordinateur ou téléphone.
+
+- **Chercher** un film ou une série, puis **Télécharger la meilleure version** (choix automatique) ou **Choisir la version** dans la liste des trackers : qualité, taille, seeders, langues. Pour une série, le choix se fait saison par saison. Un titre ajouté de cette façon n'est ensuite ni remplacé ni recherché chaque nuit.
+- **En cours** : progression, vitesse, temps restant, pause, annulation ou recherche d'une autre version.
+- **Partage** : ce qui est en seeding, ratio, envoi, et temps restant avant de pouvoir retirer un torrent de tracker privé sans « hit and run ».
+- **Médiathèque** : les titres suivis par Radarr et Sonarr, avec ce qui manque.
+- **Ajouter un torrent** : lien magnet, lien vers un `.torrent` (ceux d'IPTorrents utilisent le cookie du `.env`) ou fichier, à glisser n'importe où sur la page.
+
+**Y accéder depuis Internet**, avec un [tunnel Cloudflare](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) (aucun port à ouvrir sur la box) :
+
+1. Dans `.env`, mets une phrase longue dans `SITE_PASSWORD`, puis redéploie le projet. Sans mot de passe, le site refuse toute visite venant du tunnel.
+2. Dans Cloudflare, ouvre le tunnel qui tourne déjà sur le NAS (par exemple celui de Foyer) → **Routes** → **Add route** → **Published application** : sous-domaine `tor`, ton domaine, service `http://localhost:8092`.
+3. Ouvre `https://tor.ton-domaine.fr` et connecte-toi. Changer `SITE_PASSWORD` déconnecte tous les appareils.
+
+`localhost` convient à un tunnel lancé en `network_mode: host`, comme celui de Foyer. Sinon, mets l'adresse IP du NAS.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/site-versions.png" alt="Site : liste des versions d'un film avec qualité, taille et seeders"></td>
+<td width="50%"><img src="docs/images/site-partage.png" alt="Site : torrents en partage avec ratio et temps restant"></td>
+</tr>
+</table>
+
 **Automatismes**
 
 - **Choix des torrents** : VO privilégiée, versions uniquement doublées en français rejetées, minimum de 10 seeders (réglable avec `MIN_SEEDERS`), qualité 1080p.
@@ -53,7 +78,7 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 
 | Service | Rôle | Port |
 |---|---|---|
-| `arr-bot` | Bot Discord + configuration automatique de tout le reste | — |
+| `arr-bot` | Bot Discord + site web de gestion + configuration automatique de tout le reste | 8092 |
 | `radarr` / `sonarr` | Recherche, téléchargement et rangement des films / séries | 7878 / 8989 |
 | `jackett` | Interroge les trackers (IPTorrents, nekoBT, Nyaa.si) | 9117 |
 | `qbittorrent` | Client torrent | 8080 |
@@ -146,7 +171,7 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 
 - **Aucun secret n'est stocké dans le dépôt.** Le token Discord et le cookie IPTorrents vivent uniquement dans `.env`, ignoré par Git (`.gitignore`). Vérifie avec `git status` avant chaque `git push` : `.env` ne doit jamais apparaître.
 - **Token publié par erreur ?** Régénère-le immédiatement (**Reset Token**), même si tu as supprimé le commit : l'historique Git reste lisible.
-- Les interfaces web (Radarr, Sonarr, Jackett, qBittorrent, Suwayomi) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
+- Les interfaces web (Radarr, Sonarr, Jackett, qBittorrent, Suwayomi) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Seul le site de gestion (8092) est prévu pour Internet, avec `SITE_PASSWORD` et un tunnel. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
 - **Sonarr doit rester en version 4.0.16.2944 ou plus récente** (faille CVE-2026-30975 : contournement de l'authentification). Vérifie dans Sonarr → **Système → État**. La version figée dans `docker-compose.yml` respecte ce minimum.
 - Le mot de passe de qBittorrent est généré au premier démarrage et écrit dans `CONFIG_DIR/qbittorrent/MOT_DE_PASSE_QBITTORRENT.txt`.
 
@@ -156,6 +181,9 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 |---|---|
 | `CONFIG_DIR manquant dans .env` au déploiement | Le fichier `.env` n'est pas à côté de `docker-compose.yml`, ou porte un autre nom (`.env.txt`, `_env`…). |
 | Le bot reste hors ligne | Journal du conteneur `arr-bot` : vérifie `DISCORD_TOKEN`. |
+| Le site `http://IP_DU_NAS:8092` ne s'ouvre pas | Le port 8092 vient de `docker-compose.yml`, qui ne se met pas à jour tout seul : récupère la nouvelle version du fichier puis redéploie le projet (voir **Mettre à jour**). Le site est servi par `arr-bot` : si le bot est hors ligne, le site aussi. Le journal affiche `[site] site de gestion prêt`. |
+| Site : « Accès par Internet fermé » | `SITE_PASSWORD` est vide dans `.env` : remplis-le puis redéploie le projet. |
+| Site : « Aucune version trouvée » | Les trackers n'ont rien pour ce titre, ou ne répondent pas : `/etat` sur Discord dit lesquels fonctionnent. |
 | Pendant un téléchargement, tout plante : `/qb` et `/etat` ne répondent plus, journaux « Temporary failure in name resolution » | qBittorrent ouvrait trop de connexions et saturait le réseau du NAS. Le bot limite maintenant qBittorrent tout seul à chaque démarrage (200 connexions, TCP seulement, 3 téléchargements à la fois) : redémarre `qbittorrent` puis `arr-bot`. |
 | « Hit and run » sur IPTorrents | Un torrent de tracker privé doit rester en partage un temps minimum. Le bot l'impose maintenant : qBittorrent n'arrête jamais le partage, et `/qb` refuse de retirer un torrent d'IPTorrents avant `HNR_JOURS` jours (14 par défaut) ou un ratio de `HNR_RATIO` (1 par défaut). Règle ces deux valeurs dans `.env` selon les règles du tracker. |
 | `/etat` : IPTorrents refusé | Cookie expiré (déconnexion, changement de mot de passe) : recopie-le dans `.env` et redéploie. Connecte-toi au site au moins tous les 89 jours. |

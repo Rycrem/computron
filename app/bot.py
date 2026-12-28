@@ -12,6 +12,7 @@ Bot Discord tout-en-un — rien à configurer à part DISCORD_TOKEN.
   /suivis         -> liste de ses abonnements
   /help           -> toutes les commandes
 Chaque nuit (SEARCH_HOUR), relance la recherche des films et épisodes manquants.
+Le site web de gestion (port 8092) tourne dans le même programme (voir site_web.py).
 Au démarrage, le bot configure automatiquement toute la stack (voir autoconfig.py).
 """
 import asyncio
@@ -26,6 +27,7 @@ from discord import app_commands
 
 import autoconfig as ac
 import manga
+import site_web
 from types import SimpleNamespace
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
@@ -1296,6 +1298,8 @@ class Bot(discord.Client):
         asyncio.create_task(daily_missing_search())
         asyncio.create_task(manga_loop())
         await start_webhook_server()
+        import sys
+        await site_web.demarrer(sys.modules[__name__])
 
     async def autoconfig_loop(self):
         await asyncio.sleep(15)
