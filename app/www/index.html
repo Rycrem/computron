@@ -62,6 +62,18 @@ input[type=search], input[type=password], select, textarea { width: 100%; min-he
 
 .info { color: var(--doux); padding-block: 28px; max-width: 60ch; }
 .info.erreur { color: var(--alerte); }
+.charge { display: flex; align-items: center; gap: 18px; padding-block: 28px; color: var(--doux); }
+.charge p { max-width: 60ch; }
+.roue { position: relative; flex: none; width: 64px; height: 64px; padding: 8px; }
+.roue img { display: block; width: 100%; height: 100%; }
+.roue::before, [aria-busy=true]::before { content: ""; border: 3px solid; border-right-color: transparent; border-radius: 50%; animation: tourne .9s linear infinite; }
+.roue::before { position: absolute; inset: 0; border-width: 4px; color: var(--action); }
+[aria-busy=true]::before { display: inline-block; box-sizing: border-box; width: 1.15em; height: 1.15em; margin-right: 8px; vertical-align: -.2em; }
+@keyframes tourne { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .roue::before, [aria-busy=true]::before { animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+}
 .grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 20px 14px; margin-top: 22px; align-items: start; }
 .titre { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; border-radius: var(--rayon); }
 .affiche { display: grid; place-items: center; aspect-ratio: 2/3; width: 100%; object-fit: cover; background: var(--carte); border-radius: var(--rayon); padding: 0; color: var(--doux); text-align: center; overflow: hidden; }
@@ -210,6 +222,8 @@ function h(balise, props = {}, ...enfants) {
   return e;
 }
 const info = (texte, erreur) => h('p.info' + (erreur ? '.erreur' : ''), {}, texte);
+const charge = (...contenu) => h('div.charge', {}, h('span.roue', {}, h('img', { src: '/logo.svg', alt: '' })), h('p', {}, ...contenu));
+const occuper = (b, oui) => { b.disabled = oui; b.setAttribute('aria-busy', oui); };
 
 async function api(chemin, donnees) {
   const o = donnees === undefined ? {} : {
@@ -235,26 +249,30 @@ function verrouiller(oui) {
 }
 $('connexion').onsubmit = async e => {
   e.preventDefault();
+  occuper(e.submitter, true);
   $('erreur-connexion').textContent = '';
   try {
     await api('connexion', { mot_de_passe: $('mdp').value });
     $('mdp').value = ''; verrouiller(false); actualiser(); aller(onglet);
   } catch (err) { $('erreur-connexion').textContent = err.message; }
+  finally { occuper(e.submitter, false); }
 };
 $('deconnexion').onclick = async () => { await api('deconnexion', {}).catch(() => {}); location.reload(); };
 
-function dire(texte) {
-  const m = $('messages'), p = h('p', {}, texte);
+// attend : une promesse ; le message reste affiché avec l'animation jusqu'à ce qu'elle se termine
+function dire(texte, attend) {
+  const m = $('messages'), p = h('p', { 'aria-busy': attend && 'true' }, texte);
   if (m.matches(':popover-open')) m.hidePopover();  // repasse au-dessus des fenêtres ouvertes
   m.append(p); m.showPopover();
-  setTimeout(() => { p.remove(); if (!m.children.length) m.hidePopover(); }, 5000);
+  const finir = () => { p.remove(); if (!m.children.length) m.hidePopover(); };
+  if (attend) attend.then(finir, finir); else setTimeout(finir, 5000);
 }
 
 // Bouton occupé pendant l'action ; l'erreur s'affiche en bas de l'écran
 const agir = f => async ev => {
   const b = ev.currentTarget;
-  b.disabled = true;
-  try { await f(); } catch (e) { dire(e.message); } finally { b.disabled = false; }
+  occuper(b, true);
+  try { await f(); } catch (e) { dire(e.message); } finally { occuper(b, false); }
 };
 const bouton = (texte, f, classes = '', props = {}) => h('button.b' + classes, { type: 'button', onclick: agir(f), ...props }, texte);
 
@@ -314,9 +332,9 @@ let numRecherche = 0;
 $('form-recherche').onsubmit = async e => {
   e.preventDefault();
   const f = new FormData(e.target), n = ++numRecherche, zone = $('resultats');
-  zone.replaceChildren(info('Recherche en cours…'));
+  zone.replaceChildren(charge('Recherche en cours…'));
   const lent = setTimeout(() => {
-    if (n === numRecherche) zone.replaceChildren(info('La base en ligne est lente à répondre. Nouvel essai en parallèle…'));
+    if (n === numRecherche) zone.replaceChildren(charge('La base en ligne est lente à répondre. Nouvel essai en parallèle…'));
   }, 5000);
   try {
     const r = await api('recherche?' + new URLSearchParams(f));
@@ -365,7 +383,7 @@ function ouvrirFiche(t) {
 }
 
 async function montrerSaisons(t, zone, n) {
-  zone.replaceChildren(info('Chargement des saisons…'));
+  zone.replaceChildren(charge('Chargement des saisons…'));
   let s;
   // Une série tout juste ajoutée met quelques secondes à recevoir ses épisodes
   for (let i = 0; i < 6; i++) {
@@ -386,8 +404,8 @@ async function montrerVersions(t, saison, frais) {
   const n = ++numFiche;
   const titre = t.titre + (saison === undefined ? '' : saison ? `, saison ${saison}` : ', épisodes spéciaux');
   const compteur = h('span', { 'aria-hidden': 'true' }), debut = Date.now();
-  const zone = h('div', {}, h('p.info', {}, 'Interrogation des trackers en direct, au rythme du plus lent. Tu peux fermer cette fenêtre : la recherche continue et la liste sera prête quand tu reviendras. ', compteur));
-  const minuteur = setInterval(() => { compteur.textContent = `${Math.round((Date.now() - debut) / 1000)} s`; }, 1000);
+  const zone = h('div', {}, charge('Interrogation des trackers en direct, au rythme du plus lent. Tu peux fermer cette fenêtre : la recherche continue et la liste sera prête quand tu reviendras. ', compteur));
+  const minuteur = setInterval(() => { compteur.textContent = `${Math.round((Date.now() - debut) / 1000)}\u00a0s`; }, 1000);
   fiche.replaceChildren(enTete(titre, () => ouvrirFiche(t)), zone);
   fiche.scrollTop = 0;
   let liste;
@@ -438,9 +456,10 @@ const retires = new Set();
 function retirerTitre(t) {
   const cle = t.type + t.id, faire = fichiers => async () => {
     retires.add(cle);  // disparaît tout de suite ; Radarr / Sonarr et le disque peuvent prendre leur temps
-    fiche.close(); dire(`Retrait de ${t.titre}…`);
+    const demande = api('mediatheque/retirer', { type: t.type, id: t.id, fichiers });
+    fiche.close(); dire(`Retrait de ${t.titre}…`, demande);
     try {
-      await api('mediatheque/retirer', { type: t.type, id: t.id, fichiers });
+      await demande;
       dire(`${t.titre} retiré`); t.id = null; t.presents = 0; t.taille = 0;
       media = media.filter(m => m.type + m.id !== cle);
     } finally { retires.delete(cle); rendreMedia(); }
@@ -465,9 +484,10 @@ const arrete = t => /^(paused|stopped)/.test(t.etat), enErreur = t => ['error', 
 // Annuler ou retirer : la ligne disparaît tout de suite, et revient si l'action échoue
 const partis = new Set();
 const enlever = (t, a) => async () => {
-  partis.add(t.hash); dire('C\'est parti, je m\'en occupe…'); actualiser();
+  const demande = api('torrents/action', { hash: t.hash, action: a });
+  partis.add(t.hash); dire('C\'est parti, je m\'en occupe…', demande); actualiser();
   try {
-    dire((await api('torrents/action', { hash: t.hash, action: a })).message);
+    dire((await demande).message);
     setTimeout(() => partis.delete(t.hash), 10000);  // le temps que qBittorrent l'enlève de sa liste
   } catch (e) { partis.delete(t.hash); actualiser(); throw e; }
 };
@@ -540,6 +560,7 @@ async function actualiser() {
     remplir($('p-encours'), info(e.message, true)); remplir($('p-partage'), info(e.message, true));
   }
 }
+$('p-encours').append(charge('Chargement…')); $('p-partage').append(charge('Chargement…'));
 (async function boucle() {
   if (!document.hidden && !verrou) await actualiser();
   setTimeout(boucle, ['encours', 'partage'].includes(onglet) ? 3000 : 10000);
@@ -556,7 +577,7 @@ function rendreMedia() {
 }
 async function chargerMedia() {
   const n = ++numMedia;
-  if (!media.length) $('liste-media').replaceChildren(info('Chargement…'));
+  if (!media.length) $('liste-media').replaceChildren(charge('Chargement…'));
   try {
     const r = await api('mediatheque?type=' + document.querySelector('[name=media]:checked').value);
     if (n === numMedia) { media = r; rendreMedia(); }
@@ -573,7 +594,7 @@ $('rangement').onchange = e => { $('aide-rangement').hidden = e.target.value ===
 $('form-ajout').onsubmit = async e => {
   e.preventDefault();
   const b = $('envoyer-ajout'), f = new FormData(e.target);
-  b.disabled = true; b.textContent = 'Ajout en cours…'; $('erreurs-ajout').replaceChildren();
+  occuper(b, true); b.textContent = 'Ajout en cours…'; $('erreurs-ajout').replaceChildren();
   try {
     if (!$('fichiers').files.length) f.delete('fichiers');
     const r = await api('torrents/ajouter', f);
@@ -581,7 +602,7 @@ $('form-ajout').onsubmit = async e => {
     if (r.erreurs.length) $('erreurs-ajout').replaceChildren(...r.erreurs.map(x => h('p', {}, `${x.nom} : ${x.erreur}`)));
     else { e.target.reset(); $('aide-rangement').hidden = true; ajout.close(); aller('encours'); }
   } catch (err) { $('erreurs-ajout').textContent = err.message; }
-  finally { b.disabled = false; b.textContent = 'Ajouter'; }
+  finally { occuper(b, false); b.textContent = 'Ajouter'; }
 };
 
 // Glisser un fichier .torrent n'importe où sur la page
