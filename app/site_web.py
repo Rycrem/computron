@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import time
+import unicodedata
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -28,7 +29,14 @@ PORT = 8092
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 VERSIONS_TIMEOUT = aiohttp.ClientTimeout(total=180)  # tous les trackers sont interrogés en direct
 TORRENT_MAX = 20 * 1024 * 1024
-PASSWORD = os.getenv("SITE_PASSWORD", "").strip()
+
+
+def nettoyer(mdp):
+    """Espaces autour ignorés, et accents écrits de la même façon quel que soit le clavier ou l'éditeur."""
+    return unicodedata.normalize("NFC", mdp).strip()
+
+
+PASSWORD = nettoyer(os.getenv("SITE_PASSWORD", ""))
 SESSIONS_FILE = "/state/site_sessions.json"
 SESSION_JOURS = 90
 ESSAIS_IP, ESSAIS_TOTAL, BLOCAGE = 8, 50, 15 * 60  # essais de mot de passe par adresse / au total, par quart d'heure
@@ -100,7 +108,7 @@ async def connexion(request):
     ip = request.headers.get("Cf-Connecting-Ip") or request.remote
     if trop_d_essais(ip, ESSAIS_IP) or trop_d_essais("total", ESSAIS_TOTAL):
         return web.json_response({"erreur": "Trop d'essais. Réessaie dans un quart d'heure."}, status=429)
-    donne = str((await request.json()).get("mot_de_passe") or "")
+    donne = nettoyer(str((await request.json()).get("mot_de_passe") or ""))
     if not PASSWORD or not hmac.compare_digest(donne.encode(), PASSWORD.encode()):
         for k in [k for k, (_, fin) in echecs.items() if fin < time.time()]:
             del echecs[k]
