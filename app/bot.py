@@ -2,6 +2,7 @@
 Bot Discord tout-en-un — rien à configurer à part DISCORD_TOKEN.
   /film <titre>   -> ajoute un film dans Radarr et lance la recherche
   /serie <titre>  -> ajoute une série dans Sonarr et lance la recherche
+  /torrent        -> lance le téléchargement d'un fichier .torrent donné en pièce jointe
   /qb             -> torrents en cours et terminés (seeders inclus) + menu pour annuler / retirer
   /manga <titre>  -> manga / manhwa via Suwayomi (VF en priorité, sinon anglais)
   /mangas         -> avancement des téléchargements de mangas (aussi en onglet dans /qb)
@@ -16,6 +17,7 @@ Au démarrage, le bot configure automatiquement toute la stack (voir autoconfig.
 import asyncio
 import json
 import os
+import re
 import time
 
 import aiohttp
@@ -51,7 +53,8 @@ class Arr:
     async def lookup(self, term):
         return await self._req("GET", f"{self.kind}/lookup", params={"term": term})
 
-    async def add(self, item):
+    async def add(self, item, search=True):
+        """search=False : le torrent est fourni par l'utilisateur, on n'en cherche pas d'autre (ni maintenant, ni la nuit)."""
         profiles = await self._req("GET", "qualityprofile")
         roots = await self._req("GET", "rootfolder")
         if not roots:
@@ -62,14 +65,14 @@ class Arr:
                    or next((p for p in profiles if p["name"] == ac.PREFERRED_PROFILE), profiles[0]))
         item = dict(item)
         item.update({"qualityProfileId": profile["id"], "rootFolderPath": pick_root(roots, anime, self),
-                     "monitored": True})
+                     "monitored": search})
         if self.kind == "movie":
             item["minimumAvailability"] = "released"
-            item["addOptions"] = {"searchForMovie": True}
+            item["addOptions"] = {"searchForMovie": search}
         else:
             item["seasonFolder"] = True
             item["seriesType"] = "anime" if anime else "standard"
-            item["addOptions"] = {"monitor": "all", "searchForMissingEpisodes": True}
+            item["addOptions"] = {"monitor": "all" if search else "none", "searchForMissingEpisodes": search}
         return await self._req("POST", self.kind, json=item)
 
 
@@ -169,12 +172,18 @@ def qb_filter(torrents, filtre):
     return torrents
 
 
+def unsorted(t):
+    """Torrent sans catégorie : inconnu de Radarr/Sonarr, donc jamais rangé (aucune copie ailleurs)."""
+    return not t.get("category")
+
+
 def qb_field(t, waiting=frozenset()):
     state = STATES.get(t["state"], t["state"])
     if t["progress"] >= 1:
         up = f" · ↑ {size(t['upspeed'])}/s" if t.get("upspeed") else ""
         # Le torrent reste dans Téléchargements (partage) ; la copie à regarder est rangée par Radarr/Sonarr
-        where = ("⚠️ pas encore rangé (voir /etat)" if t.get("hash", "").upper() in waiting
+        where = ("laissé dans Téléchargements" if unsorted(t)
+                 else "⚠️ pas encore rangé (voir /etat)" if t.get("hash", "").upper() in waiting
                  else "rangé dans Films / Séries / Anims")
         return (f"{state} · {size(t['size'])} · ratio {t.get('ratio', 0):.2f}{up}"
                 + (f" · fini <t:{t['completion_on']}:R>" if t.get("completion_on", 0) > 0 else "")
@@ -226,7 +235,22 @@ async def qb_delete(hashes, delete_files: bool, force=False):
                                "(sinon « hit and run »).")
     async with http.post(f"{ac.QBIT}/api/v2/torrents/delete", headers={"Referer": ac.QBIT},
                          data={"hashes": "|".join(hashes), "deleteFiles": "true" if delete_files else "false"}) as r:
-        if r.status != 200:
+        if r.status >= 400:  # qBittorrent 5.2+ répond 204 quand tout va bien
+            raise RuntimeError(f"qBittorrent a répondu {r.status}")
+
+
+async def qb_add(data: bytes, category="", rename=""):
+    """Ajoute un fichier .torrent. rename : nom affiché, celui que Radarr/Sonarr lisent pour reconnaître le titre."""
+    await qb_torrents()  # ouvre la session si qBittorrent la demande
+    form = aiohttp.FormData()
+    form.add_field("torrents", data, filename="fichier.torrent", content_type="application/x-bittorrent")
+    form.add_field("category", category)
+    form.add_field("rename", rename)
+    async with http.post(f"{ac.QBIT}/api/v2/torrents/add", headers={"Referer": ac.QBIT}, data=form) as r:
+        # Refus : 409 depuis qBittorrent 5.2, texte « Fails. » avant
+        if r.status == 409 or (await r.text()).strip() == "Fails.":
+            raise RuntimeError("qBittorrent a refusé ce torrent : il y est sans doute déjà (vérifie avec /qb).")
+        if r.status >= 400:
             raise RuntimeError(f"qBittorrent a répondu {r.status}")
 
 
@@ -273,7 +297,8 @@ async def queued_hashes():
     """Hashes des torrents que Radarr ou Sonarr n'ont pas encore rangés dans la médiathèque."""
     hashes = set()
     for arr in (radarr, sonarr):
-        q = await arr._req("GET", "queue", params={"pageSize": 1000})
+        q = await arr._req("GET", "queue", params={"pageSize": 1000, "includeUnknownMovieItems": "true",
+                                                   "includeUnknownSeriesItems": "true"})
         hashes |= {(r.get("downloadId") or "").upper() for r in q.get("records", [])}
     return hashes
 
@@ -310,6 +335,8 @@ async def cancel_download(torrent_hash, retry: bool):
 
     if arr is radarr:
         movie_id = records[0].get("movieId")
+        if (records[0].get("movie") or {}).get("hasFile"):
+            return "Téléchargement annulé. Le film déjà rangé dans la médiathèque est conservé."
         if movie_id:
             await radarr._req("DELETE", f"movie/{movie_id}",
                               params={"deleteFiles": "true", "addImportExclusion": "false"})
@@ -476,8 +503,9 @@ class QbView(BaseView):
         if t["progress"] >= 1 and ac.hnr_left(t):
             return await interaction.response.send_message(
                 f"🔒 **{name[:150]}** vient d'un tracker privé : il doit rester en partage, {hnr_text(t)}. "
-                f"Le retirer avant compterait comme « hit and run ». Le film / l'épisode est déjà rangé "
-                f"dans la médiathèque, tu peux le regarder.", ephemeral=True)
+                f"Le retirer avant compterait comme « hit and run »."
+                + ("" if unsorted(t) else " Le film / l'épisode est déjà rangé dans la médiathèque, "
+                                          "tu peux le regarder."), ephemeral=True)
         if t["progress"] < 1:
             hnr = (f"\n⚠️ Tracker privé : si une partie est déjà téléchargée, l'annuler peut compter comme "
                    f"« hit and run ». Mieux vaut le laisser finir."
@@ -491,6 +519,8 @@ class QbView(BaseView):
         arr, _ = await find_in_queue(h)  # ignore Radarr/Sonarr injoignables : pas d'avertissement
         warn = (f"\n⚠️ {arr.name} ne l'a pas encore rangé dans la médiathèque : "
                 f"si tu le retires maintenant, il ne sera pas rangé.") if arr else ""
+        if unsorted(t):
+            warn = "\n⚠️ Il n'est rangé nulle part ailleurs : supprimer ses fichiers les efface pour de bon."
         await interaction.followup.send(
             f"Retirer **{name[:150]}** de qBittorrent ?{warn}\n"
             f"• **Garder les fichiers** : le torrent n'est plus partagé, rien n'est effacé.\n"
@@ -508,11 +538,16 @@ class QbView(BaseView):
             queued = await queued_hashes()
         except Exception as ex:
             return await interaction.followup.send(f"❌ {ex}", ephemeral=True)
+        loose = [t for t in done if unsorted(t)]  # aucune copie rangée : à retirer un par un
+        done = [t for t in done if not unsorted(t)]
         pending = [t for t in done if t["hash"].upper() in queued]
         locked = [t for t in done if t["hash"].upper() not in queued and ac.hnr_left(t)]
         ready = [t for t in done if t["hash"].upper() not in queued and not ac.hnr_left(t)]
         kept = (f"\n🔒 {len(locked)} torrent(s) de tracker privé gardé(s) en partage "
                 f"(sinon « hit and run »)." if locked else "")
+        if loose:
+            kept += (f"\n📁 {len(loose)} torrent(s) laissé(s) dans Téléchargements, sans copie rangée : "
+                     f"à retirer un par un avec le menu.")
         if not ready:
             return await interaction.followup.send("Aucun torrent terminé à retirer." + kept, ephemeral=True)
         skipped = (f"\n({len(pending)} pas encore rangé(s) dans la médiathèque, laissé(s) de côté.)" if pending else "") + kept
@@ -561,6 +596,10 @@ class QbView(BaseView):
                          f"les copies rangées dans Films/Séries/Anims sont conservées.")
         if unranged:
             lines.append(f"⚠️ **{len(unranged)} terminé(s) pas encore rangé(s)** dans la médiathèque : "
+                         f"ils seront perdus.")
+        loose = sum(1 for t in done if unsorted(t))
+        if loose:
+            lines.append(f"⚠️ **{loose} terminé(s) sans copie rangée** (laissés dans Téléchargements) : "
                          f"ils seront perdus.")
         if kept:
             lines.append(kept)
@@ -795,6 +834,124 @@ class PickView(BaseView):
             subscribe(sub_key(self.arr, created["id"]), title, uid)
             view = sub_view(self.arr, created["id"])
         await announce(interaction, view, embed=e)
+
+
+# ---------- Fichier .torrent en pièce jointe (/torrent) ----------
+TORRENT_MAX = 10 * 1024 * 1024  # un .torrent dépasse rarement 1 Mo
+
+
+def bdecode(data, i=0):
+    """Lit une valeur « bencode » (format des .torrent). Renvoie (valeur, position suivante)."""
+    c = data[i:i + 1]
+    if c == b"i":
+        end = data.index(b"e", i)
+        return int(data[i + 1:end]), end + 1
+    if c in (b"l", b"d"):
+        items, i = [], i + 1
+        while data[i:i + 1] != b"e":
+            value, i = bdecode(data, i)
+            items.append(value)
+        return (items if c == b"l" else dict(zip(items[::2], items[1::2]))), i + 1
+    colon = data.index(b":", i)
+    end = colon + 1 + int(data[i:colon])
+    if not colon < end <= len(data):
+        raise ValueError("fichier tronqué")
+    return data[colon + 1:end], end
+
+
+def torrent_name(data):
+    """Nom du contenu d'un .torrent ; erreur claire si le fichier n'en est pas un."""
+    try:
+        info = bdecode(data)[0][b"info"]
+        return (info.get(b"name.utf-8") or info[b"name"]).decode("utf-8", "replace")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        raise RuntimeError("ce fichier n'est pas un .torrent valide.") from None
+
+
+async def parse_release(arr, name):
+    """Ce que Radarr/Sonarr comprend d'un nom de torrent : (fiche de la bibliothèque ou None, titre lu)."""
+    p = await arr._req("GET", "parse", params={"title": name}) or {}
+    if arr is radarr:
+        info = p.get("parsedMovieInfo") or {}
+        title = next(iter(info.get("movieTitles") or []), "")
+        return p.get("movie"), f"{title} {info.get('year') or ''}".strip()
+    return p.get("series"), (p.get("parsedEpisodeInfo") or {}).get("seriesTitle") or ""
+
+
+async def recognized_name(arr, item, name):
+    """Nom à donner au torrent pour que Radarr/Sonarr le range sous ce titre.
+    "" = le nom d'origine convient, None = aucun nom reconnu."""
+    if ((await parse_release(arr, name))[0] or {}).get("id") == item["id"]:
+        return ""
+    if arr is radarr:
+        better = f"{item['title']} ({item.get('year')}) {name}"
+    else:  # titre de la série + tout ce qui suit le numéro de saison / d'épisode
+        m = re.search(r"\bS\d{1,2}(?:[ ._-]?E\d+)?\b.*", name.replace("_", " "), re.I)
+        if not m:
+            return None
+        better = f"{item['title']} {m.group(0)}"
+    return better if ((await parse_release(arr, better))[0] or {}).get("id") == item["id"] else None
+
+
+async def arr_category(arr):
+    """Catégorie qBittorrent surveillée par Radarr/Sonarr."""
+    field = "movieCategory" if arr is radarr else "tvCategory"
+    for c in await arr._req("GET", "downloadclient"):
+        if c.get("implementation") == "QBittorrent":
+            category = next((f.get("value") for f in c["fields"] if f["name"] == field), None)
+            if category:
+                return category
+    raise RuntimeError(f"{arr.name} n'est pas encore relié à qBittorrent. Tape /etat pour vérifier.")
+
+
+async def add_torrent_for(interaction, arr, item, data, name):
+    """Lance le torrent fourni et le rattache au titre choisi, pour qu'il soit rangé comme les autres."""
+    created = None
+    try:
+        category = await arr_category(arr)
+        if not item.get("id"):
+            created = await arr.add(item, search=False)
+            item = {**item, "id": created["id"]}
+        rename = await recognized_name(arr, item, name)
+        await qb_add(data, category, rename or "")
+    except Exception as ex:
+        if created:  # ne pas laisser une fiche vide derrière un torrent refusé
+            try:
+                await arr._req("DELETE", f"{arr.kind}/{created['id']}", params={"deleteFiles": "false"})
+            except Exception as err:
+                print(f"[discord] fiche {arr.name} {created['id']} non retirée : {ac.why(err)}", flush=True)
+        return await interaction.edit_original_response(content=f"❌ {ac.why(ex)}", embed=None, view=None)
+    title = item["title"]
+    subscribe(sub_key(arr, item["id"]), title, interaction.user.id)
+    lines = [f"Torrent ajouté : `{name[:150]}`", "Avancement : `/qb`."]
+    if rename is None:
+        lines.append(f"⚠️ {arr.name} ne reconnaît pas le nom de ce torrent : il sera téléchargé, mais il faudra "
+                     f"sans doute le ranger à la main ({arr.name} → Activité → Import manuel).")
+    elif item.get("hasFile"):
+        lines.append("ℹ️ Ce film est déjà dans la médiathèque : il ne sera remplacé que si ce torrent est de meilleure qualité.")
+    lines += [f"🔔 {interaction.user.mention} sera prévenu en message privé quand ce sera prêt.",
+              "Les autres peuvent cliquer sur **Me notifier**."]
+    e = discord.Embed(title=f"📎 {title} ({item.get('year') or '?'})"[:256], description="\n".join(lines), color=0x27AE60)
+    poster = next((i.get("remoteUrl") for i in item.get("images") or [] if i.get("coverType") == "poster"), None)
+    if poster:
+        e.set_thumbnail(url=poster)
+    e.set_footer(text=f"Demandé par {interaction.user.display_name}")
+    await announce(interaction, sub_view(arr, item["id"]), embed=e)
+
+
+class TorrentPickView(PickView):
+    """Même menu que /film et /serie, mais pour rattacher un .torrent au titre choisi."""
+    def __init__(self, arr, results, author_id, data, name):
+        super().__init__(arr, results, author_id)
+        self.data, self.name = data, name
+
+    async def on_pick(self, interaction: discord.Interaction):
+        if interaction.user.id != self.author_id:
+            return await interaction.response.send_message("Ce menu n'est pas pour toi.", ephemeral=True)
+        item = self.results[int(interaction.data["values"][0])]
+        # Le menu disparaît tout de suite : un second clic ajouterait le torrent deux fois
+        await interaction.response.edit_message(content=f"⏳ Ajout de **{item['title'][:80]}**…", view=None)
+        await add_torrent_for(interaction, self.arr, item, self.data, self.name)
 
 
 # ---------- Abonnements aux notifications (qui est prévenu en message privé) ----------
@@ -1245,6 +1402,48 @@ async def serie(interaction: discord.Interaction, titre: str):
     await request(interaction, sonarr, titre)
 
 
+@bot.tree.command(name="torrent", description="Lancer un téléchargement depuis un fichier .torrent en pièce jointe")
+@app_commands.describe(fichier="Le fichier .torrent", type="Ce que contient le torrent (décide du dossier de rangement)",
+                       titre="Titre du film ou de la série, si le nom du torrent n'est pas reconnu")
+@app_commands.choices(type=[app_commands.Choice(name="🎬 Film", value="film"),
+                            app_commands.Choice(name="📺 Série ou anime", value="serie"),
+                            app_commands.Choice(name="📁 Autre (reste dans Téléchargements)", value="autre")])
+async def torrent_cmd(interaction: discord.Interaction, fichier: discord.Attachment, type: str,
+                      titre: str | None = None):
+    if not allowed(interaction):
+        return await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    print(f"[discord] /torrent « {fichier.filename} » ({type}) demandé par {interaction.user}", flush=True)
+    try:
+        if fichier.size > TORRENT_MAX:
+            raise RuntimeError("ce fichier est trop gros pour être un .torrent (10 Mo maximum).")
+        data = await fichier.read()
+        name = torrent_name(data)
+        if type == "autre":
+            await qb_add(data)
+            return await interaction.edit_original_response(
+                content=f"✅ **{name[:150]}** est lancé. Il restera dans le dossier Téléchargements. Avancement : `/qb`.")
+        arr = radarr if type == "film" else sonarr
+        known, read_title = await parse_release(arr, name)
+        if known and not titre:  # titre déjà dans la bibliothèque : rien à demander
+            return await add_torrent_for(interaction, arr, known, data, name)
+        term = titre or read_title
+        results = (await asyncio.wait_for(arr.lookup(term), LOOKUP_TIMEOUT))[:10] if term else []
+    except (asyncio.TimeoutError, TimeoutError):
+        return await interaction.edit_original_response(
+            content="⏳ La recherche du titre a pris trop de temps. Réessaie dans une minute, et tape /etat si ça continue.")
+    except Exception as ex:
+        print(f"[discord] /torrent « {fichier.filename} » impossible : {ac.why(ex)}", flush=True)
+        return await interaction.edit_original_response(content=f"❌ {ac.why(ex)}")
+    if not results:
+        return await interaction.edit_original_response(
+            content=f"Titre introuvable pour `{name[:150]}`. Relance `/torrent` en remplissant l'option **titre**, "
+                    f"ou choisis le type **Autre**.")
+    await interaction.edit_original_response(
+        content=f"📎 `{name[:150]}`\nÀ quel titre correspond ce torrent ?",
+        view=TorrentPickView(arr, results, interaction.user.id, data, name))
+
+
 @bot.tree.command(name="qb", description="Voir les torrents qBittorrent (en cours et terminés) et les retirer")
 @app_commands.describe(afficher="Quels torrents afficher (par défaut : en cours)")
 @app_commands.choices(afficher=[app_commands.Choice(name=label, value=key) for key, label in QB_FILTERS.items()])
@@ -1412,6 +1611,7 @@ async def help_cmd(interaction: discord.Interaction):
     e.add_field(name="🎬 Demander", inline=False, value=(
         "`/film titre:Dune` — choisis le film dans la liste : il est cherché, téléchargé puis rangé.\n"
         "`/serie titre:The Bear` — pareil pour une série ; les nouveaux épisodes arrivent tout seuls.\n"
+        "`/torrent fichier:… type:Film` — lance un fichier `.torrent` que tu joins ; il est rangé comme les autres.\n"
         "🎌 Les animes sont reconnus tout seuls : rangés dans **Anims**, en VF si possible, "
         "sinon VOSTFR, sinon VOSTEN (et remplacés si une meilleure version sort)."))
     e.add_field(name="📚 Mangas / manhwas", inline=False, value=(

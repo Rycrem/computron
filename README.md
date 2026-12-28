@@ -18,6 +18,7 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 | `/film titre:Dune` | Choisis le film dans la liste : il est cherché, téléchargé puis rangé dans `Films`. |
 | `/serie titre:The Bear` | Pareil pour une série ; les nouveaux épisodes arrivent tout seuls à leur sortie. |
 | `/manga titre:Solo Leveling` | Manga, manhwa ou webtoon : VF si une source française l'a, sinon en anglais. Chaque nouveau chapitre est récupéré automatiquement. |
+| `/torrent fichier:… type:Film` | Lance le téléchargement d'un fichier `.torrent` donné en pièce jointe. Type **Film** ou **Série ou anime** : le titre est reconnu (ou choisi dans une liste), puis le fichier est rangé comme les autres. Type **Autre** : il reste dans `Téléchargements`. L'option `titre` sert si le nom du torrent n'est pas reconnu. |
 | `/qb` | Torrents de qBittorrent avec onglets **En cours / Terminés / Tous** (progression, vitesse, temps restant, seeders, ratio). Menu pour annuler un téléchargement ou retirer un torrent terminé (avec ou sans ses fichiers), bouton pour retirer d'un coup tous les terminés déjà rangés, et bouton **🗑️ Tout supprimer** qui efface tous les torrents de l'onglet affiché (en cours, terminés ou tous) avec leurs fichiers, après confirmation (les copies rangées dans Films/Séries/Anims restent). |
 | `/mangas` | Avancement des mangas dans Suwayomi (aussi l'onglet **📚 Mangas** de `/qb`) : chapitres téléchargés sur le total, chapitre en cours, file d'attente, et bouton pour réessayer les chapitres en erreur ou relancer le téléchargement. |
 | `/suivre titre:…` · `/suivis` | Être prévenu en message privé quand un film, un épisode ou un chapitre est prêt. |
@@ -163,6 +164,9 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 | Journal `[maj] mise à jour impossible` | GitHub injoignable depuis le NAS : le bot tourne sur la version déjà installée, rien à faire. |
 | `/etat` : chapitres de mangas en erreur | Droits d'écriture sur `MANGA_DIR`, ou source en panne (les sites de scans changent souvent d'adresse). |
 | Sonarr/Radarr trouvent des releases mais n'en prennent aucune | Dans Sonarr ou Radarr, ouvre la série ou le film puis **Recherche interactive** (icône personne) : l'icône rouge de chaque release donne la raison du refus (qualité, langue, série inconnue…). |
+| `/torrent` : « qBittorrent a refusé ce torrent » | Il est déjà dans qBittorrent : regarde l'onglet **Tous** de `/qb`. |
+| `/torrent` : téléchargé mais pas rangé | Radarr ou Sonarr ne reconnaît pas le nom du torrent : dans son interface, **Activité → File d'attente**, puis l'icône d'import manuel. |
+| `/qb` affiche « qBittorrent a répondu 204 » alors que le torrent est bien retiré | Corrigé : redémarre `arr-bot` pour mettre le bot à jour. |
 | Port déjà utilisé | Change le numéro de gauche du port concerné dans `docker-compose.yml`. |
 
 ## Avertissement
