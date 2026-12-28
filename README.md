@@ -172,6 +172,8 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 |---|---|
 | `CONFIG_DIR manquant dans .env` au déploiement | Le fichier `.env` n'est pas à côté de `docker-compose.yml`, ou porte un autre nom (`.env.txt`, `_env`…). |
 | Le bot reste hors ligne | Journal du conteneur `arr-bot` : vérifie `DISCORD_TOKEN`. |
+| Le site `http://IP_DU_NAS:8090` ne s'ouvre pas | Le port 8090 vient de `docker-compose.yml`, qui ne se met pas à jour tout seul : récupère la nouvelle version du fichier puis redéploie le projet (voir **Mettre à jour**). Le site est servi par `arr-bot` : si le bot est hors ligne, le site aussi. Le journal affiche `[site] site de gestion prêt`. |
+| Site : « Aucune version trouvée » | Les trackers n'ont rien pour ce titre, ou ne répondent pas : `/etat` sur Discord dit lesquels fonctionnent. |
 | Pendant un téléchargement, tout plante : `/qb` et `/etat` ne répondent plus, journaux « Temporary failure in name resolution » | qBittorrent ouvrait trop de connexions et saturait le réseau du NAS. Le bot limite maintenant qBittorrent tout seul à chaque démarrage (200 connexions, TCP seulement, 3 téléchargements à la fois) : redémarre `qbittorrent` puis `arr-bot`. |
 | « Hit and run » sur IPTorrents | Un torrent de tracker privé doit rester en partage un temps minimum. Le bot l'impose maintenant : qBittorrent n'arrête jamais le partage, et `/qb` refuse de retirer un torrent d'IPTorrents avant `HNR_JOURS` jours (14 par défaut) ou un ratio de `HNR_RATIO` (1 par défaut). Règle ces deux valeurs dans `.env` selon les règles du tracker. |
 | `/etat` : IPTorrents refusé | Cookie expiré (déconnexion, changement de mot de passe) : recopie-le dans `.env` et redéploie. Connecte-toi au site au moins tous les 89 jours. |
@@ -180,8 +182,6 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 | Journal `[maj] mise à jour impossible` | GitHub injoignable depuis le NAS : le bot tourne sur la version déjà installée, rien à faire. |
 | `/etat` : chapitres de mangas en erreur | Droits d'écriture sur `MANGA_DIR`, ou source en panne (les sites de scans changent souvent d'adresse). |
 | Sonarr/Radarr trouvent des releases mais n'en prennent aucune | Dans Sonarr ou Radarr, ouvre la série ou le film puis **Recherche interactive** (icône personne) : l'icône rouge de chaque release donne la raison du refus (qualité, langue, série inconnue…). |
-| Le site `http://IP_DU_NAS:8090` ne s'ouvre pas | Le port 8090 vient de `docker-compose.yml`, qui ne se met pas à jour tout seul : récupère la nouvelle version du fichier puis redéploie le projet (voir **Mettre à jour**). Le site est servi par `arr-bot` : si le bot est hors ligne, le site aussi. Le journal affiche `[site] site de gestion prêt`. |
-| Site : « Aucune version trouvée » | Les trackers n'ont rien pour ce titre, ou ne répondent pas : `/etat` sur Discord dit lesquels fonctionnent. |
 | Port déjà utilisé | Change le numéro de gauche du port concerné dans `docker-compose.yml`. |
 
 ## Avertissement

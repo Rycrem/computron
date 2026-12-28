@@ -17,7 +17,6 @@ Au démarrage, le bot configure automatiquement toute la stack (voir autoconfig.
 import asyncio
 import json
 import os
-import sys
 import time
 
 import aiohttp
@@ -230,7 +229,7 @@ async def qb_delete(hashes, delete_files: bool, force=False):
                                "(sinon « hit and run »).")
     async with http.post(f"{ac.QBIT}/api/v2/torrents/delete", headers={"Referer": ac.QBIT},
                          data={"hashes": "|".join(hashes), "deleteFiles": "true" if delete_files else "false"}) as r:
-        if r.status >= 400:  # qBittorrent 5.2+ répond 204 quand tout va bien
+        if r.status != 200:
             raise RuntimeError(f"qBittorrent a répondu {r.status}")
 
 
@@ -1143,6 +1142,7 @@ class Bot(discord.Client):
         asyncio.create_task(daily_missing_search())
         asyncio.create_task(manga_loop())
         await start_webhook_server()
+        import sys
         await site_web.demarrer(sys.modules[__name__])
 
     async def autoconfig_loop(self):
