@@ -11,7 +11,7 @@ Bot Discord tout-en-un — rien à configurer à part DISCORD_TOKEN.
   /suivis         -> liste de ses abonnements
   /help           -> toutes les commandes
 Chaque nuit (SEARCH_HOUR), relance la recherche des films et épisodes manquants.
-Le site web de gestion (port 8091) tourne dans le même programme (voir site_web.py).
+Le site web de gestion (port 8092) tourne dans le même programme (voir site_web.py).
 Au démarrage, le bot configure automatiquement toute la stack (voir autoconfig.py).
 """
 import asyncio

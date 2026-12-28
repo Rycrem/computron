@@ -1,5 +1,5 @@
 """
-Site web de gestion (http://IP_DU_NAS:8091), servi par le bot.
+Site web de gestion (http://IP_DU_NAS:8092), servi par le bot.
   - chercher un film ou une série, puis laisser faire ou choisir soi-même la version
   - suivre les téléchargements et le partage (qBittorrent)
   - ajouter un torrent depuis un lien, un magnet ou un fichier .torrent
@@ -24,7 +24,7 @@ from aiohttp import web
 
 import autoconfig as ac
 
-PORT = 8091
+PORT = 8092
 WWW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "www")
 VERSIONS_TIMEOUT = aiohttp.ClientTimeout(total=180)  # tous les trackers sont interrogés en direct
 TORRENT_MAX = 20 * 1024 * 1024
