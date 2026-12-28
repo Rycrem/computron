@@ -206,25 +206,62 @@ async def chercher(arr, terme):
             await asyncio.sleep(1)
 
 
+# La base de films / séries est sur Internet et répond en 1 à 30 s : on garde ce qu'elle a déjà donné.
+TITRES_DUREE = 3600
+titres = {}   # (film/série, texte cherché) -> (heure, fiches)
+fiches = {}   # (film/série, identifiant tmdb ou tvdb) -> (heure, fiche)
+
+
+def recent(cache, cle):
+    quand, valeur = cache.get(cle, (0, None))
+    return valeur if time.time() - quand < TITRES_DUREE else None
+
+
+def memoriser(cache, cle, valeur):
+    if len(cache) > 1000:
+        cache.clear()
+    cache[cle] = (time.time(), valeur)
+
+
+def ref_de(genre):
+    return "tmdbId" if genre == "film" else "tvdbId"
+
+
 @routes.get("/api/recherche")
 async def recherche(request):
     genre, titre = request.query.get("type"), request.query.get("q", "").strip()
     if not titre:
         raise Refus("Tape un titre.")
-    return web.json_response([resume(genre, i) for i in (await chercher(arr_de(genre), titre))[:30]])
+    arr, champ, debut = arr_de(genre), ref_de(genre), time.time()
+    trouves = recent(titres, (genre, titre.lower()))
+    if trouves is None:
+        trouves = (await chercher(arr, titre))[:30]
+        if trouves:
+            memoriser(titres, (genre, titre.lower()), trouves)
+            for i in trouves:
+                memoriser(fiches, (genre, i.get(champ)), i)
+        print(f"[site] recherche « {titre} » dans {arr.name} : {len(trouves)} en {time.time() - debut:.1f} s", flush=True)
+    else:  # ce qui est dans la médiathèque a pu changer depuis : relu sur place, c'est immédiat
+        presents = {i.get(champ): i for i in await arr._req("GET", arr.kind)}
+        trouves = [presents.get(i.get(champ)) or {**i, "id": 0, "hasFile": False, "statistics": {}} for i in trouves]
+    return web.json_response([resume(genre, i) for i in trouves])
 
 
 @routes.post("/api/demander")
 async def demander(request):
     """auto=true : tout chercher et télécharger. auto=false : ajouter seulement, pour choisir la version ensuite."""
     d = await request.json()
-    genre, auto = d.get("type"), bool(d.get("auto"))
-    arr = arr_de(genre)
-    trouves = await chercher(arr, f"{'tmdb' if genre == 'film' else 'tvdb'}:{entier(d.get('ref'))}")
-    if not trouves:
-        raise Refus(f"{arr.name} ne retrouve plus ce titre.")
-    item, message = trouves[0], "Recherche lancée"
-    if not item.get("id"):
+    genre, auto, ref = d.get("type"), bool(d.get("auto")), entier(d.get("ref"))
+    arr, champ, message = arr_de(genre), ref_de(genre), "Recherche lancée"
+    deja = await arr._req("GET", arr.kind, params={champ: ref})
+    item = next((i for i in deja if i.get(champ) == ref), None)
+    if not item:
+        item = recent(fiches, (genre, ref))
+        if not item or item.get("id"):  # jamais vue, ou retirée de la médiathèque depuis : fiche à redemander
+            trouves = await chercher(arr, f"{'tmdb' if genre == 'film' else 'tvdb'}:{ref}")
+            if not trouves:
+                raise Refus(f"{arr.name} ne retrouve plus ce titre.")
+            item = trouves[0]
         item = await arr.add(item, search=auto)
     elif auto and not await bot.relaunch(arr, item):
         message = "Déjà complet dans ta médiathèque"
@@ -262,27 +299,36 @@ async def saison_auto(request):
     return web.json_response({"message": "Recherche lancée"})
 
 
-recherches = {}  # recherches de versions en cours : (film/série, id, saison) -> tâche
+# Recherches de versions, en cours ou finies : (film/série, id, saison) -> tâche. Gardées 20 min : Radarr et
+# Sonarr n'acceptent de prendre une version que dans les 30 min qui suivent leur recherche.
+VERSIONS_DUREE = 20 * 60
+recherches = {}
+
+
+async def interroger(arr, params):
+    debut = time.time()
+    trouvees = await arr._req("GET", "release", params=params, timeout=VERSIONS_TIMEOUT)
+    print(f"[site] versions dans {arr.name} : {len(trouvees)} en {time.time() - debut:.1f} s", flush=True)
+    return trouvees
 
 
 @routes.get("/api/versions")
 async def versions(request):
     """Cloudflare coupe une requête après 100 s, les trackers peuvent être plus lents : au bout de 25 s on
-    répond « attente » et la page redemande, sans relancer la recherche."""
+    répond « attente » et la page redemande, sans relancer la recherche. frais=1 : ignore le résultat gardé."""
     q = request.query
     genre, ident = q.get("type"), entier(q.get("id"))
     arr = arr_de(genre)
     params = {"movieId": ident} if genre == "film" else {"seriesId": ident, "seasonNumber": entier(q.get("saison"))}
     cle = tuple(params.items())
     tache = recherches.get(cle)
-    if not tache:
-        tache = recherches[cle] = asyncio.create_task(
-            arr._req("GET", "release", params=params, timeout=VERSIONS_TIMEOUT))
-        # Résultat gardé une minute au plus, le temps que la page vienne le chercher
-        tache.add_done_callback(lambda t: asyncio.get_running_loop().call_later(60, oublier, cle, t))
+    if not tache or (q.get("frais") and tache.done()):
+        tache = recherches[cle] = asyncio.create_task(interroger(arr, params))
+        tache.add_done_callback(lambda t: asyncio.get_running_loop().call_later(VERSIONS_DUREE, oublier, cle, t))
     if not (await asyncio.wait({tache}, timeout=25))[0]:
         return web.json_response({"attente": True}, status=202)
-    oublier(cle, tache)
+    if tache.exception() or not tache.result():
+        oublier(cle, tache)  # échec ou rien trouvé : la prochaine demande cherche à nouveau
     try:
         trouvees = tache.result()
     except asyncio.TimeoutError:
@@ -312,7 +358,9 @@ async def prendre(request):
         await arr._req("POST", "release", json=corps, timeout=aiohttp.ClientTimeout(total=90))
     except RuntimeError as ex:
         if "in cache" in str(ex):
-            raise Refus("Cette liste a plus de 30 minutes : relance la recherche des versions.")
+            for cle in [c for c in recherches if c[0][1] == corps.get("movieId", corps.get("seriesId"))]:
+                recherches.pop(cle)
+            raise Refus("Cette liste est périmée : clique sur « Actualiser ».")
         if "manually provided" in str(ex):
             raise Refus(f"{arr.name} ne reconnaît pas les épisodes dans ce nom de fichier. Choisis une autre version.")
         if "from indexer failed" in str(ex):
@@ -335,7 +383,8 @@ async def retirer_titre(request):
     arr, ident = arr_de(d.get("type")), entier(d.get("id"))
     exclusion = "addImportExclusion" if arr is bot.radarr else "addImportListExclusion"
     await arr._req("DELETE", f"{arr.kind}/{ident}",
-                   params={"deleteFiles": "true" if d.get("fichiers") is True else "false", exclusion: "false"})
+                   params={"deleteFiles": "true" if d.get("fichiers") is True else "false", exclusion: "false"},
+                   timeout=aiohttp.ClientTimeout(total=90))  # effacer une série entière peut être long
     bot.drop_subscriptions(f"{arr.app}:{ident}")
     return web.json_response({"message": "Titre retiré"})
 
@@ -347,13 +396,26 @@ async def qb_post(chemin, data):
         return r.status, await r.text()
 
 
+file_attente = (0, set())  # (heure, torrents pas encore rangés)
+
+
+async def pas_ranges():
+    """La page redemande la liste toutes les 3 s : la file de Radarr et Sonarr n'est relue que toutes les 30 s,
+    pour ne pas les ralentir pendant une recherche."""
+    global file_attente
+    if time.time() - file_attente[0] > 30:
+        file_attente = (time.time(), file_attente[1])  # une seule lecture à la fois
+        try:
+            file_attente = (time.time(), await bot.queued_hashes())
+        except Exception:
+            pass  # Radarr/Sonarr injoignables : on affiche quand même la liste
+    return file_attente[1]
+
+
 @routes.get("/api/torrents")
 async def torrents(request):
     liste = await bot.qb_torrents()
-    try:
-        a_ranger = await bot.queued_hashes()
-    except Exception:
-        a_ranger = set()  # Radarr/Sonarr injoignables : on affiche quand même la liste
+    a_ranger = await pas_ranges()
     return web.json_response({"protege": bool(PASSWORD), "hnr": {"jours": ac.HNR_DAYS, "ratio": ac.HNR_RATIO}, "torrents": [{
         "hash": t["hash"], "nom": t["name"], "etat": t["state"], "progres": t["progress"], "taille": t["size"],
         "recu": t.get("dlspeed", 0), "envoi": t.get("upspeed", 0), "envoye": t.get("uploaded", 0),

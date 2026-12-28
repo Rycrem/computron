@@ -378,17 +378,21 @@ async function montrerSaisons(t, zone, n) {
       bouton('Choisir la version', async () => montrerVersions(t, x.numero))))));
 }
 
-async function montrerVersions(t, saison) {
+async function montrerVersions(t, saison, frais) {
   const n = ++numFiche;
   const titre = t.titre + (saison === undefined ? '' : saison ? `, saison ${saison}` : ', épisodes spéciaux');
-  const zone = h('div', { 'aria-live': 'polite' }, info('Interrogation des trackers en direct. Cela peut prendre une à deux minutes.'));
+  const compteur = h('span', { 'aria-hidden': 'true' }), debut = Date.now();
+  const zone = h('div', {}, h('p.info', {}, 'Interrogation des trackers en direct, au rythme du plus lent. Tu peux fermer cette fenêtre : la recherche continue et la liste sera prête quand tu reviendras. ', compteur));
+  const minuteur = setInterval(() => { compteur.textContent = `${Math.round((Date.now() - debut) / 1000)} s`; }, 1000);
   fiche.replaceChildren(enTete(titre, () => ouvrirFiche(t)), zone);
   fiche.scrollTop = 0;
   let liste;
   try {
     const q = 'versions?' + new URLSearchParams({ type: t.type, id: t.id, ...(saison === undefined ? {} : { saison }) });
-    do { liste = await api(q); } while (liste.attente && n === numFiche);
+    liste = await api(q + (frais ? '&frais=1' : ''));
+    while (liste.attente && n === numFiche) liste = await api(q);
   } catch (e) { if (n === numFiche) zone.replaceChildren(info(e.message, true), bouton('Réessayer', async () => { montrerVersions(t, saison); })); return; }
+  finally { clearInterval(minuteur); }
   if (n !== numFiche) return;
   if (!liste.length) return zone.replaceChildren(info('Aucune version trouvée sur tes trackers pour le moment.'));
 
@@ -406,7 +410,7 @@ async function montrerVersions(t, saison) {
     h('option', { value: '' }, 'Conseillées d\'abord'), h('option', { value: 'seeders' }, 'Plus de seeders'),
     h('option', { value: '-taille' }, 'Plus légères'), h('option', { value: 'taille' }, 'Plus lourdes'));
   const corps = h('div');
-  zone.replaceChildren(h('div.tri', {}, filtre, tri), corps);
+  zone.replaceChildren(h('div.tri', {}, filtre, tri, bouton('Actualiser', async () => { montrerVersions(t, saison, true); })), corps);
   function rendre() {
     const mots = filtre.value.toLowerCase().split(/\s+/).filter(Boolean);
     const vues = liste.filter(v => { const s = [v.nom, v.qualite, v.tracker, ...v.langues].join(' ').toLowerCase(); return mots.every(m => s.includes(m)); });
@@ -422,14 +426,20 @@ async function montrerVersions(t, saison) {
 function demanderChoix(titre, texte, choix) {
   const d = $('confirmer');
   d.replaceChildren(h('h2', {}, titre), h('p', { style: 'margin-top:10px' }, texte),
-    h('div.boutons', {}, choix.map(([nom, f, classes]) => bouton(nom, async () => { await f(); d.close(); }, classes)),
+    h('div.boutons', {}, choix.map(([nom, f, classes]) => bouton(nom, async () => { d.close(); await f(); }, classes)),
       h('button.b', { type: 'button', autofocus: true, onclick: () => d.close() }, 'Ne rien changer')));
   d.showModal();
 }
+const retires = new Set();
 function retirerTitre(t) {
-  const faire = fichiers => async () => {
-    await api('mediatheque/retirer', { type: t.type, id: t.id, fichiers });
-    dire(`${t.titre} retiré`); t.id = null; t.presents = 0; t.taille = 0; fiche.close();
+  const cle = t.type + t.id, faire = fichiers => async () => {
+    retires.add(cle);  // disparaît tout de suite ; Radarr / Sonarr et le disque peuvent prendre leur temps
+    fiche.close(); dire(`Retrait de ${t.titre}…`);
+    try {
+      await api('mediatheque/retirer', { type: t.type, id: t.id, fichiers });
+      dire(`${t.titre} retiré`); t.id = null; t.presents = 0; t.taille = 0;
+      media = media.filter(m => m.type + m.id !== cle);
+    } finally { retires.delete(cle); rendreMedia(); }
   };
   demanderChoix(`Retirer « ${t.titre} » ?`, t.presents
     ? 'Le titre ne sera plus suivi. Tu peux garder les fichiers sur le NAS ou les supprimer définitivement.'
@@ -448,6 +458,15 @@ const ETATS = {
   pausedUP: 'Partage arrêté', stoppedUP: 'Partage arrêté',
 };
 const arrete = t => /^(paused|stopped)/.test(t.etat), enErreur = t => ['error', 'missingFiles'].includes(t.etat);
+// Annuler ou retirer : la ligne disparaît tout de suite, et revient si l'action échoue
+const partis = new Set();
+const enlever = (t, a) => async () => {
+  partis.add(t.hash); dire('C\'est parti, je m\'en occupe…'); actualiser();
+  try {
+    dire((await api('torrents/action', { hash: t.hash, action: a })).message);
+    setTimeout(() => partis.delete(t.hash), 10000);  // le temps que qBittorrent l'enlève de sa liste
+  } catch (e) { partis.delete(t.hash); actualiser(); throw e; }
+};
 const action = (t, a) => async () => { dire((await api('torrents/action', { hash: t.hash, action: a })).message); setTimeout(actualiser, 400); };
 
 function ligneEnCours(t) {
@@ -457,7 +476,7 @@ function ligneEnCours(t) {
       arrete(t) ? bouton('Reprendre', action(t, 'reprendre'), '', { 'data-cle': t.hash + 'p' }) : bouton('Pause', action(t, 'pause'), '', { 'data-cle': t.hash + 'p' }),
       bouton('Annuler…', async () => demanderChoix('Annuler ce téléchargement ?',
         t.nom + (t.prive && t.telecharge ? '. Attention : ce tracker est privé et une partie est déjà téléchargée, l\'annuler peut compter comme « hit and run ».' : ''),
-        [['Prendre une autre version', action(t, 'autre_version'), '.fort'], ['Annuler et retirer le titre', action(t, 'annuler'), '.danger']]), '', { 'data-cle': t.hash + 'a' })),
+        [['Prendre une autre version', enlever(t, 'autre_version'), '.fort'], ['Annuler et retirer le titre', enlever(t, 'annuler'), '.danger']]), '', { 'data-cle': t.hash + 'a' })),
     h('div.jauge.large', { role: 'progressbar', 'aria-label': 'Progression', 'aria-valuenow': Math.floor(t.progres * 100), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: `width:${t.progres * 100}%` })),
     h('div.meta.large', {}, h('b', {}, `${nombre(Math.floor(t.progres * 1000) / 10)} %`), etat, h('span', {}, `${poids(t.taille * t.progres)} sur ${poids(t.taille)}`),
       t.recu > 0 && h('span', {}, `↓ ${poids(t.recu)}/s`), t.recu > 0 && t.reste > 0 && t.reste < 8640000 && h('span', {}, `encore ${duree(t.reste)}`),
@@ -470,7 +489,7 @@ function lignePartage(t, hnr) {
     ? '. Attention : il n\'est rangé nulle part ailleurs, supprimer ses fichiers les efface pour de bon.' : t.a_ranger
     ? '. Attention : il n\'est pas encore rangé dans la médiathèque, il ne le sera plus si tu le retires.'
     : '. La copie rangée dans Films, Séries ou Anims n\'est pas touchée.'),
-    [['Garder les fichiers téléchargés', action(t, 'retirer'), ''], ['Supprimer aussi les fichiers', action(t, 'retirer_fichiers'), '.danger']]);
+    [['Garder les fichiers téléchargés', enlever(t, 'retirer'), ''], ['Supprimer aussi les fichiers', enlever(t, 'retirer_fichiers'), '.danger']]);
   return h('article.torrent', {}, h('h3', {}, t.nom),
     h('div.actions', {}, arrete(t) && bouton('Reprendre le partage', action(t, 'reprendre'), '', { 'data-cle': t.hash + 'p' }),
       !t.du && bouton('Retirer…', retirer, '', { 'data-cle': t.hash + 'r' })),
@@ -497,7 +516,8 @@ async function actualiser() {
     const { torrents, hnr, protege } = await api('torrents');
     if (n !== numActu) return;
     $('deconnexion').hidden = !protege;
-    const cours = torrents.filter(t => t.progres < 1), finis = torrents.filter(t => t.progres >= 1);
+    const restants = torrents.filter(t => !partis.has(t.hash));
+    const cours = restants.filter(t => t.progres < 1), finis = restants.filter(t => t.progres >= 1);
     finis.sort((a, b) => b.envoi - a.envoi);
     $('t-encours').textContent = 'En cours' + (cours.length ? ` (${cours.length})` : '');
     $('t-partage').textContent = 'Partage' + (finis.length ? ` (${finis.length})` : '');
@@ -526,7 +546,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !v
 let media = [], numMedia = 0;
 function rendreMedia() {
   const q = $('filtre-media').value.trim().toLowerCase(), manque = $('manquants').checked;
-  const vus = media.filter(t => t.titre.toLowerCase().includes(q) && (!manque || t.presents < t.total));
+  const vus = media.filter(t => !retires.has(t.type + t.id) && t.titre.toLowerCase().includes(q) && (!manque || t.presents < t.total));
   $('liste-media').replaceChildren(vus.length ? h('div.grille', {}, vus.map(carte))
     : info(media.length ? 'Rien ne correspond à ce filtre.' : 'Rien ici pour le moment. Cherche un titre pour l\'ajouter.'));
 }
