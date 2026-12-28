@@ -141,6 +141,16 @@ async def entetes(request, reponse):
     reponse.headers["X-Robots-Tag"] = "noindex, nofollow"
 
 
+def lisible(ex):
+    """Garde seulement le message d'une erreur Radarr / Sonarr (réponse JSON)."""
+    texte = ac.why(ex)
+    debut, _, corps = texte.partition(" : ")
+    try:
+        return f"{debut} : {json.loads(corps)['message']}"[:400]
+    except (ValueError, KeyError, TypeError):
+        return texte[:400]
+
+
 @web.middleware
 async def garde(request, handler):
     if not PASSWORD and par_internet(request):
@@ -158,10 +168,11 @@ async def garde(request, handler):
     except Refus as ex:
         return web.json_response({"erreur": str(ex)}, status=400)
     except aiohttp.ClientConnectorError as ex:
-        return web.json_response({"erreur": f"{ex.host} ne répond pas (il démarre encore ?)."}, status=502)
+        return web.json_response({"erreur": f"{ex.host} ne répond pas (il démarre encore ?)."}, status=500)
     except Exception as ex:
         print(f"[site] {request.method} {request.path} : {ac.why(ex)}", flush=True)
-        return web.json_response({"erreur": ac.why(ex)[:400]}, status=502)
+        # Jamais 502 ni 504 : Cloudflare remplace ces réponses par sa propre page et l'explication se perd
+        return web.json_response({"erreur": lisible(ex)}, status=500)
 
 
 # ---------- Films et séries ----------
@@ -180,12 +191,27 @@ def resume(genre, item):
             "presents": a, "total": total, "taille": stats.get("sizeOnDisk") or item.get("sizeOnDisk") or 0}
 
 
+async def chercher(arr, terme):
+    """Radarr / Sonarr interrogent leur base sur Internet, qui échoue par moments : un second essai suffit souvent."""
+    for essai in (1, 2):
+        try:
+            return await arr._req("GET", f"{arr.kind}/lookup", params={"term": terme},
+                                  timeout=aiohttp.ClientTimeout(total=35))
+        except (asyncio.TimeoutError, aiohttp.ClientError, RuntimeError) as ex:
+            print(f"[site] recherche « {terme} » dans {arr.name}, essai {essai} : {ac.why(ex)}", flush=True)
+            if essai == 2:
+                if isinstance(ex, asyncio.TimeoutError):
+                    raise Refus(f"{arr.name} met trop de temps à répondre. Réessaie dans une minute.")
+                raise
+            await asyncio.sleep(1)
+
+
 @routes.get("/api/recherche")
 async def recherche(request):
     genre, titre = request.query.get("type"), request.query.get("q", "").strip()
     if not titre:
         raise Refus("Tape un titre.")
-    return web.json_response([resume(genre, i) for i in (await arr_de(genre).lookup(titre))[:30]])
+    return web.json_response([resume(genre, i) for i in (await chercher(arr_de(genre), titre))[:30]])
 
 
 @routes.post("/api/demander")
@@ -194,7 +220,7 @@ async def demander(request):
     d = await request.json()
     genre, auto = d.get("type"), bool(d.get("auto"))
     arr = arr_de(genre)
-    trouves = await arr.lookup(f"{'tmdb' if genre == 'film' else 'tvdb'}:{entier(d.get('ref'))}")
+    trouves = await chercher(arr, f"{'tmdb' if genre == 'film' else 'tvdb'}:{entier(d.get('ref'))}")
     if not trouves:
         raise Refus(f"{arr.name} ne retrouve plus ce titre.")
     item, message = trouves[0], "Recherche lancée"
