@@ -4,8 +4,6 @@ Bot Discord tout-en-un — rien à configurer à part DISCORD_TOKEN.
   /serie <titre>  -> ajoute une série dans Sonarr et lance la recherche
   /torrent        -> lance le téléchargement d'un fichier .torrent donné en pièce jointe
   /qb             -> torrents en cours et terminés (seeders inclus) + menu pour annuler / retirer
-  /manga <titre>  -> manga / manhwa via Suwayomi (VF en priorité, sinon anglais)
-  /mangas         -> avancement des téléchargements de mangas (aussi en onglet dans /qb)
   /etat           -> vérifie que tout est bien branché (Radarr, Sonarr, Jackett, qBittorrent)
   /notifications  -> choisit le salon où annoncer les films et épisodes prêts à regarder
   /suivre <titre> -> être prévenu en message privé (le demandeur l'est automatiquement)
@@ -26,9 +24,7 @@ import discord
 from discord import app_commands
 
 import autoconfig as ac
-import manga
 import site_web
-from types import SimpleNamespace
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 ALLOWED_ROLE = os.getenv("DISCORD_ALLOWED_ROLE", "").strip()
@@ -453,7 +449,6 @@ class QbView(BaseView):
                                     style=discord.ButtonStyle.primary if key == filtre else discord.ButtonStyle.secondary)
             btn.callback = self._goto(key, 0)
             self.add_item(btn)
-        self.add_item(mangas_tab_button())
 
         prev = discord.ui.Button(emoji="◀️", row=1, disabled=page == 0, style=discord.ButtonStyle.secondary)
         prev.callback = self._goto(filtre, page - 1)
@@ -647,126 +642,6 @@ class ConfirmWipeView(BaseView):
     async def back(self, interaction, _):
         await interaction.response.edit_message(content="Rien n'a été modifié.", view=None)
 
-
-# ---------- Mangas (file de Suwayomi) ----------
-MANGA_PAGE = 8
-
-
-async def mangas_embed(page=0):
-    """Renvoie (embed, chapitres en erreur, téléchargeur utile et en marche ?, page corrigée, nombre de pages)."""
-    running, groups = await manga.downloads(http)
-    pages = max(1, -(-len(groups) // MANGA_PAGE))
-    page = min(max(page, 0), pages - 1)
-    e = discord.Embed(title="📥 Téléchargements — 📚 Mangas", color=0x2F80ED)
-    if not groups:
-        e.description = "Aucun chapitre en cours de téléchargement. 🎉"
-    for g in groups[page * MANGA_PAGE:(page + 1) * MANGA_PAGE]:
-        lines = []
-        if g["total"]:
-            p = min(g["done"] / g["total"], 1)
-            lines.append(f"`{bar(p)}` **{g['done']}/{g['total']} chapitres**")
-        if g["current"]:
-            lines.append(f"⬇️ {g['current'][:80]} ({g['progress'] * 100:.0f} %)")
-        rest = [f"🕒 {g['queued']} en file"] if g["queued"] else []
-        if g["errors"]:
-            rest.append(f"⚠️ {len(g['errors'])} en erreur")
-        if rest:
-            lines.append(" · ".join(rest))
-        e.add_field(name=g["title"][:250], value="\n".join(lines) or "—", inline=False)
-    errors = [c for g in groups for c in g["errors"]]
-    pending = sum(g["queued"] + (1 if g["current"] else 0) for g in groups)
-    if pending and not running:
-        e.description = "⏸️ Le téléchargement des chapitres est à l'arrêt : clique sur 🔁 pour le relancer."
-    state = "▶️ en marche" if running else "⏸️ à l'arrêt"
-    e.set_footer(text=f"Page {page + 1}/{pages} · {len(groups)} manga(s) · {pending} chapitre(s) à télécharger · "
-                      f"{len(errors)} en erreur · téléchargeur {state}")
-    return e, errors, running or not pending, page, pages
-
-
-async def show_mangas(interaction: discord.Interaction, page=0):
-    """Affiche (ou rafraîchit) l'onglet Mangas dans le message caché de l'interaction."""
-    embed, errors, running, p, pages = await mangas_embed(page)
-    await interaction.edit_original_response(embed=embed, view=MangaQueueView(errors, running, p, pages))
-
-
-def mangas_tab_button(current=False):
-    btn = discord.ui.Button(label="📚 Mangas", row=0, disabled=current,
-                            style=discord.ButtonStyle.primary if current else discord.ButtonStyle.secondary)
-
-    async def callback(interaction: discord.Interaction):
-        if not allowed(interaction):
-            return await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
-        await interaction.response.defer()
-        try:
-            await show_mangas(interaction)
-        except Exception as ex:
-            await interaction.followup.send(f"❌ Suwayomi : {ex}", ephemeral=True)
-    btn.callback = callback
-    return btn
-
-
-class MangaQueueView(BaseView):
-    """Onglet Mangas : avancement manga par manga, avec les mêmes onglets que /qb."""
-    def __init__(self, errors, running, page=0, pages=1):
-        super().__init__(timeout=840)
-        self.errors, self.page = errors, page
-        for key, label in QB_FILTERS.items():
-            btn = discord.ui.Button(label=label, row=0, style=discord.ButtonStyle.secondary)
-            btn.callback = self._goto_qb(key)
-            self.add_item(btn)
-        self.add_item(mangas_tab_button(current=True))
-
-        prev = discord.ui.Button(emoji="◀️", row=1, disabled=page == 0, style=discord.ButtonStyle.secondary)
-        prev.callback = self._goto(page - 1)
-        nxt = discord.ui.Button(emoji="▶️", row=1, disabled=page >= pages - 1, style=discord.ButtonStyle.secondary)
-        nxt.callback = self._goto(page + 1)
-        refresh = discord.ui.Button(label="Actualiser", emoji="🔄", row=1, style=discord.ButtonStyle.secondary)
-        refresh.callback = self._goto(page)
-        for b in (prev, nxt, refresh):
-            self.add_item(b)
-        if errors or not running:
-            label = f"Réessayer les {len(errors)} erreur(s)" if errors else "Relancer"
-            retry = discord.ui.Button(label=label, emoji="🔁", row=1, style=discord.ButtonStyle.primary)
-            retry.callback = self.on_retry
-            self.add_item(retry)
-
-    async def _check(self, interaction):
-        if not allowed(interaction):
-            await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
-            return False
-        await interaction.response.defer()  # répondre à Discord avant le délai de 3 s
-        return True
-
-    def _goto(self, page):
-        async def callback(interaction: discord.Interaction):
-            if not await self._check(interaction):
-                return
-            try:
-                await show_mangas(interaction, page)
-            except Exception as ex:
-                await interaction.followup.send(f"❌ Suwayomi : {ex}", ephemeral=True)
-        return callback
-
-    def _goto_qb(self, filtre):
-        async def callback(interaction: discord.Interaction):
-            if not await self._check(interaction):
-                return
-            try:
-                embed, chunk, p, pages = await qb_embed(filtre)
-                await interaction.edit_original_response(embed=embed, view=QbView(chunk, filtre, p, pages, interaction))
-            except Exception as ex:
-                await interaction.followup.send(f"❌ {ex}", ephemeral=True)
-        return callback
-
-    async def on_retry(self, interaction: discord.Interaction):
-        if not await self._check(interaction):
-            return
-        try:
-            await manga.retry_errors(http, self.errors)
-            await asyncio.sleep(2)  # laisser Suwayomi reprendre avant de réafficher
-            await show_mangas(interaction, self.page)
-        except Exception as ex:
-            await interaction.followup.send(f"❌ Suwayomi : {ex}", ephemeral=True)
 
 # ---------- Menu de choix ----------
 class PickView(BaseView):
@@ -991,11 +866,23 @@ def drop_subscriptions(key):
         save_settings(s)
 
 
+def forget_mangas():
+    """Les mangas ne sont plus gérés : oublie les abonnements laissés par une ancienne version."""
+    s = load_settings()
+    subs = s.get("subs", {})
+    old = [k for k in subs if k.startswith("manga:")]
+    if old or "manga_counts" in s:
+        for k in old:
+            del subs[k]
+        s.pop("manga_counts", None)
+        save_settings(s)
+
+
 def subscribers(key):
     return list(load_settings().get("subs", {}).get(key, {}).get("users", []))
 
 
-class SubscribeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sub:(?P<app>radarr|sonarr|manga):(?P<id>\d+)"):
+class SubscribeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sub:(?P<app>radarr|sonarr):(?P<id>\d+)"):
     """Bouton permanent (fonctionne même après un redémarrage du bot) : s'abonner / se désabonner."""
 
     def __init__(self, app, item_id, label="Me notifier", emoji="🔔"):
@@ -1014,11 +901,8 @@ class SubscribeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sub:
         await interaction.response.defer(ephemeral=True, thinking=True)
         if not title:
             try:
-                if arr is MANGA:
-                    title = await manga.title_of(http, self.item_id)
-                else:
-                    path = "movie" if arr is radarr else "series"
-                    title = (await arr._req("GET", f"{path}/{self.item_id}"))["title"]
+                path = "movie" if arr is radarr else "series"
+                title = (await arr._req("GET", f"{path}/{self.item_id}"))["title"]
             except Exception:
                 return await interaction.followup.send("❌ Ce titre n'existe plus.", ephemeral=True)
         if toggle_subscription(key, title, interaction.user.id):
@@ -1029,10 +913,8 @@ class SubscribeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"sub:
         await interaction.followup.send(msg, ephemeral=True)
 
 
-MANGA = SimpleNamespace(app="manga", name="Suwayomi")
-APPS = {"radarr": radarr, "sonarr": sonarr, "manga": MANGA}
-WHAT = {"radarr": "quand le film sera prêt", "sonarr": "à chaque nouvel épisode",
-        "manga": "à chaque nouveau chapitre"}
+APPS = {"radarr": radarr, "sonarr": sonarr}
+WHAT = {"radarr": "quand le film sera prêt", "sonarr": "à chaque nouvel épisode"}
 
 
 def sub_view(arr, item_id, label="Me notifier", emoji="🔔"):
@@ -1050,7 +932,7 @@ class FollowView(BaseView):
         mine = {k for k, v in load_settings().get("subs", {}).items() if author_id in v.get("users", [])}
         select = discord.ui.Select(placeholder="Choisis le titre…", options=[
             discord.SelectOption(label=f"{m['title']} ({m.get('year') or '?'})"[:100], value=str(i),
-                                 emoji={"sonarr": "📺", "radarr": "🎬", "manga": "📚"}[m["_app"]],
+                                 emoji={"sonarr": "📺", "radarr": "🎬"}[m["_app"]],
                                  description="Déjà suivi — choisir pour arrêter" if m["_key"] in mine else None)
             for i, m in enumerate(matches)])
         select.callback = self.on_pick
@@ -1229,59 +1111,6 @@ async def daily_missing_search():
         await asyncio.sleep(60)
 
 
-# ---------- Mangas : configuration + annonce des nouveaux chapitres ----------
-MANGA_POLL = 600  # secondes entre deux vérifications
-
-
-async def manga_loop():
-    await asyncio.sleep(20)
-    ready = False
-    while True:
-        try:
-            if not ready:
-                ready = await manga.setup(http, lambda m: print(f"[manga] {m}", flush=True))
-                print("[manga] Suwayomi configuré", flush=True)
-            await check_new_chapters()
-        except manga.SuwayomiError as ex:
-            print(f"[manga] {ex}", flush=True)
-        except Exception as ex:
-            print(f"[manga] erreur inattendue : {ex}", flush=True)
-        await asyncio.sleep(MANGA_POLL if ready else 60)
-
-
-async def check_new_chapters():
-    st = load_settings()
-    counts = st.setdefault("manga_counts", {})
-    changed = False
-    for mid, title, count, lang, source, busy in await manga.library_progress(http):
-        key = str(mid)
-        if key not in counts:            # manga ajouté hors du bot : on mémorise sans prévenir
-            counts[key] = count
-            changed = True
-            continue
-        if busy or count <= counts[key]:  # téléchargement encore en cours : on attend la fin
-            continue
-        new = count - counts[key]
-        first = counts[key] == 0
-        counts[key] = count
-        changed = True
-        e = discord.Embed(title=f"📚 {title}", color=0xE67E22,
-                          description=(f"{count} chapitre(s) prêt(s) à lire !" if first else
-                                       f"{new} nouveau(x) chapitre(s) prêt(s) à lire !")
-                          + f"\n{manga.FLAG.get(lang, '')} {manga.LABEL.get(lang, lang)} · {source}")
-        asyncio.create_task(dispatch_ready("manga", mid, e, False))
-    if changed:
-        st2 = load_settings()
-        st2["manga_counts"] = counts
-        save_settings(st2)
-
-
-def manga_count_reset(mid):
-    st = load_settings()
-    st.setdefault("manga_counts", {})[str(mid)] = 0
-    save_settings(st)
-
-
 # ---------- Bot ----------
 class Bot(discord.Client):
     def __init__(self):
@@ -1293,10 +1122,10 @@ class Bot(discord.Client):
         global http
         http = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True),
                                      timeout=aiohttp.ClientTimeout(total=30))
+        forget_mangas()
         self.add_dynamic_items(SubscribeButton)  # boutons « Me notifier » toujours actifs
         asyncio.create_task(self.autoconfig_loop())
         asyncio.create_task(daily_missing_search())
-        asyncio.create_task(manga_loop())
         await start_webhook_server()
         import sys
         await site_web.demarrer(sys.modules[__name__])
@@ -1463,19 +1292,6 @@ async def qb(interaction: discord.Interaction, afficher: str = "actifs"):
         await interaction.followup.send(f"❌ {ex}", ephemeral=True)
 
 
-
-@bot.tree.command(name="mangas", description="Voir l'avancement des téléchargements de mangas (Suwayomi)")
-async def mangas_cmd(interaction: discord.Interaction):
-    if not allowed(interaction):
-        return await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
-    await interaction.response.defer(ephemeral=True)
-    try:
-        embed, errors, running, page, pages = await mangas_embed()
-        await interaction.followup.send(embed=embed, view=MangaQueueView(errors, running, page, pages),
-                                        ephemeral=True)
-    except Exception as ex:
-        await interaction.followup.send(f"❌ Suwayomi : {ex}", ephemeral=True)
-
 @bot.tree.command(name="notifications", description="Choisir le salon où annoncer les films et épisodes prêts")
 @app_commands.describe(activer="Oui : annoncer dans ce salon. Non : arrêter les annonces.")
 @app_commands.default_permissions(manage_guild=True)
@@ -1499,75 +1315,8 @@ def _norm(t):
     return ac.norm(t or "")
 
 
-class MangaPickView(BaseView):
-    def __init__(self, groups, author_id):
-        super().__init__(timeout=180)
-        self.groups, self.author_id = groups, author_id
-        options = []
-        for i, g in enumerate(groups):
-            others = sorted({c["lang"] for c in g["candidates"]} - {g["lang"]})
-            extra = f" (+{', '.join(manga.LABEL[l] for l in others)})" if others else ""
-            desc = f"{manga.LABEL[g['lang']]} · {g['source']}{extra}"
-            if g["in_library"]:
-                desc = "déjà suivi · " + desc
-            options.append(discord.SelectOption(label=g["title"][:100], value=str(i),
-                                                emoji=manga.FLAG.get(g["lang"]), description=desc[:100]))
-        select = discord.ui.Select(placeholder="Choisis le manga…", options=options)
-        select.callback = self.on_pick
-        self.add_item(select)
-
-    async def on_pick(self, interaction: discord.Interaction):
-        if interaction.user.id != self.author_id:
-            return await interaction.response.send_message("Ce menu n'est pas pour toi.", ephemeral=True)
-        await interaction.response.defer()
-        g = self.groups[int(interaction.data["values"][0])]
-        await interaction.edit_original_response(
-            content=f"⏳ Récupération des chapitres de **{g['title'][:80]}**…", view=None)
-        try:
-            res = await manga.add(http, g)
-        except Exception as ex:
-            return await interaction.edit_original_response(content=f"❌ {ex}")
-        if res["queued"]:
-            manga_count_reset(res["id"])  # annonce quand le premier lot sera téléchargé
-        subscribe(f"manga:{res['id']}", res["title"], interaction.user.id)
-        fallback = ""
-        if res["lang"] != "fr" and any(c["lang"] == "fr" for c in g["candidates"]):
-            fallback = "\n(La version française n'avait aucun chapitre disponible : version anglaise prise à la place.)"
-        e = discord.Embed(
-            title=f"✅ {res['title']}", color=0xE67E22,
-            description=(f"{manga.FLAG.get(res['lang'], '')} {manga.LABEL.get(res['lang'], res['lang'])} · "
-                         f"{res['source']}\n"
-                         f"📚 {res['chapters']} chapitre(s) trouvé(s), {res['queued']} en téléchargement.\n"
-                         f"Les nouveaux chapitres arriveront tout seuls dans le dossier des mangas.\n"
-                         f"🔔 {interaction.user.mention} sera prévenu en message privé à chaque nouveau chapitre."
-                         f"{fallback}"))
-        thumb = manga.public_thumbnail(res.get("thumbnail"))
-        if thumb:
-            e.set_thumbnail(url=thumb)
-        e.set_footer(text=f"Demandé par {interaction.user.display_name}")
-        await announce(interaction, sub_view(MANGA, res["id"]), embed=e)
-
-
-@bot.tree.command(name="manga", description="Télécharger un manga / manhwa (VF en priorité, sinon anglais)")
-@app_commands.describe(titre="Titre du manga, manhwa ou webtoon")
-async def manga_cmd(interaction: discord.Interaction, titre: str):
-    if not allowed(interaction):
-        return await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
-    await interaction.response.defer(ephemeral=True)
-    try:
-        groups = await manga.search(http, titre)
-    except Exception as ex:
-        return await interaction.followup.send(f"❌ {ex}", ephemeral=True)
-    if not groups:
-        return await interaction.followup.send(f"Aucun manga trouvé pour **{titre}** (ni en VF, ni en anglais).",
-                                               ephemeral=True)
-    await interaction.followup.send(
-        f"🔎 Résultats pour **{titre}** — 🇫🇷 = disponible en VF, 🇬🇧 = en anglais seulement :",
-        view=MangaPickView(groups, interaction.user.id), ephemeral=True)
-
-
-@bot.tree.command(name="suivre", description="Être prévenu en message privé : film, épisode ou chapitre prêt")
-@app_commands.describe(titre="Titre d'un film, d'une série ou d'un manga déjà demandé")
+@bot.tree.command(name="suivre", description="Être prévenu en message privé : film ou épisode prêt")
+@app_commands.describe(titre="Titre d'un film ou d'une série déjà demandé")
 async def suivre(interaction: discord.Interaction, titre: str):
     if not allowed(interaction):
         return await interaction.response.send_message("⛔ Tu n'as pas le rôle requis.", ephemeral=True)
@@ -1581,15 +1330,9 @@ async def suivre(interaction: discord.Interaction, titre: str):
                                     "_key": sub_key(arr, it["id"])})
         except Exception:
             pass
-    try:
-        for it in await manga.library(http):
-            if q in _norm(it.get("title")):
-                matches.append({"title": it["title"], "year": None, "_app": "manga", "_key": f"manga:{it['id']}"})
-    except Exception:
-        pass
     if not matches:
         return await interaction.followup.send(
-            f"Aucun film, série ni manga « {titre} » dans la bibliothèque. Demande-le d'abord avec /film ou /serie.",
+            f"Aucun film ni série « {titre} » dans la bibliothèque. Demande-le d'abord avec /film ou /serie.",
             ephemeral=True)
     await interaction.followup.send("Pour quel titre veux-tu être prévenu ?",
                                     view=FollowView(matches[:25], interaction.user.id), ephemeral=True)
@@ -1602,7 +1345,7 @@ async def suivis(interaction: discord.Interaction):
     if not mine:
         return await interaction.response.send_message(
             "Tu ne suis rien pour l'instant. Utilise /suivre ou le bouton 🔔 Me notifier.", ephemeral=True)
-    lines = [{"sonarr": "📺 ", "radarr": "🎬 ", "manga": "📚 "}[k.split(":")[0]] + t for k, t in sorted(mine, key=lambda x: x[1].lower())]
+    lines = [{"sonarr": "📺 ", "radarr": "🎬 "}[k.split(":")[0]] + t for k, t in sorted(mine, key=lambda x: x[1].lower())]
     await interaction.response.send_message(
         "**Tu es prévenu en message privé pour :**\n" + "\n".join(lines)
         + "\n\nPour arrêter : /suivre avec le titre, puis choisis-le à nouveau.", ephemeral=True)
@@ -1618,9 +1361,6 @@ async def help_cmd(interaction: discord.Interaction):
         "`/torrent fichier:… type:Film` — lance un fichier `.torrent` que tu joins ; il est rangé comme les autres.\n"
         "🎌 Les animes sont reconnus tout seuls : rangés dans **Anims**, en VF si possible, "
         "sinon VOSTFR, sinon VOSTEN (et remplacés si une meilleure version sort)."))
-    e.add_field(name="📚 Mangas / manhwas", inline=False, value=(
-        "`/manga titre:Solo Leveling` — en VF si une source française l'a, sinon en anglais. "
-        "Tous les chapitres sont téléchargés dans le dossier des mangas, puis chaque nouveau chapitre dès sa sortie."))
     e.add_field(name="📥 Suivre les téléchargements", inline=False, value=(
         "`/qb` — avancement, vitesse, temps restant et seeders. Les onglets **En cours / Terminés / Tous** "
         "listent tous les torrents de qBittorrent.\n"
@@ -1628,9 +1368,7 @@ async def help_cmd(interaction: discord.Interaction):
         "ou remplacé par une autre version, un torrent terminé retiré (avec ou sans ses fichiers). "
         "🧹 retire d'un coup tous les terminés déjà rangés. 🔒 Les torrents de trackers privés (IPTorrents) restent en partage "
         f"{ac.HNR_DAYS:g} jours (ou ratio {ac.HNR_RATIO:g}) avant de pouvoir être retirés, pour éviter les « hit and run ». 🗑️ **Tout supprimer** efface tous les torrents "
-        "de l'onglet affiché (en cours, terminés ou tous) et leurs fichiers du disque, après confirmation.\n"
-        "`/mangas` (ou l'onglet **📚 Mangas** de `/qb`) — chapitres téléchargés / total pour chaque manga, "
-        "chapitre en cours, file d'attente, et 🔁 pour réessayer les chapitres en erreur."))
+        "de l'onglet affiché (en cours, terminés ou tous) et leurs fichiers du disque, après confirmation."))
     e.add_field(name="🔔 Être prévenu", inline=False, value=(
         "Celui qui fait la demande reçoit un message privé quand c'est prêt.\n"
         "`/suivre titre:…` ou le bouton **Me notifier** — être prévenu aussi (re-cliquer pour arrêter).\n"
@@ -1708,18 +1446,6 @@ async def etat(interaction: discord.Interaction):
         return f"— messages privés : {n} abonnement(s) · {where} · manquants recherchés chaque jour à {SEARCH_HOUR} h"
 
     await check("Notifications", notif_state())
-
-    async def manga_state():
-        st = await manga.status(http)
-        if not st["fr"] and not st["en"]:
-            raise RuntimeError("aucune source installée pour l'instant, réessaie dans quelques minutes")
-        if not st["settings_ok"]:
-            raise RuntimeError("téléchargement automatique pas encore activé, réessaie dans une minute")
-        extra = f" · ⚠️ {st['errors']} chapitre(s) en erreur" if st["errors"] else ""
-        return (f"— {st['fr']} source(s) FR · {st['en']} source(s) EN · "
-                f"{st['pending']} chapitre(s) en attente{extra}")
-
-    await check("Mangas (Suwayomi)", manga_state())
 
     async def webhook_state(arr):
         """Vérifie que Radarr/Sonarr savent joindre le bot, en déclenchant un test réel."""

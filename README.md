@@ -3,8 +3,8 @@
 <h1 align="center">Médiathèque NAS pilotée par Discord</h1>
 
 <p align="center">
-Films, séries, animes et mangas demandés depuis Discord, téléchargés et rangés tout seuls sur ton NAS.<br>
-Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner, tout le reste se configure automatiquement.
+Films, séries et animes demandés depuis Discord, téléchargés et rangés tout seuls sur ton NAS.<br>
+Une seule installation Docker : seuls 3 secrets et 2 dossiers sont à renseigner, tout le reste se configure automatiquement.
 </p>
 
 <p align="center"><img src="docs/images/discord-demande.png" width="620" alt="Le bot annonce un film demandé avec /film, puis prévient quand un épisode est prêt"></p>
@@ -17,11 +17,9 @@ Une seule installation Docker : seuls 3 secrets et 3 dossiers sont à renseigner
 |---|---|
 | `/film titre:Dune` | Choisis le film dans la liste : il est cherché, téléchargé puis rangé dans `Films`. |
 | `/serie titre:The Bear` | Pareil pour une série ; les nouveaux épisodes arrivent tout seuls à leur sortie. |
-| `/manga titre:Solo Leveling` | Manga, manhwa ou webtoon : VF si une source française l'a, sinon en anglais. Chaque nouveau chapitre est récupéré automatiquement. |
 | `/torrent fichier:… type:Film` | Lance le téléchargement d'un fichier `.torrent` donné en pièce jointe. Type **Film** ou **Série ou anime** : le titre est reconnu (ou choisi dans une liste), puis le fichier est rangé comme les autres. Type **Autre** : il reste dans `Téléchargements`. L'option `titre` sert si le nom du torrent n'est pas reconnu. |
 | `/qb` | Torrents de qBittorrent avec onglets **En cours / Terminés / Tous** (progression, vitesse, temps restant, seeders, ratio). Menu pour annuler un téléchargement ou retirer un torrent terminé (avec ou sans ses fichiers), bouton pour retirer d'un coup tous les terminés déjà rangés, et bouton **🗑️ Tout supprimer** qui efface tous les torrents de l'onglet affiché (en cours, terminés ou tous) avec leurs fichiers, après confirmation (les copies rangées dans Films/Séries/Anims restent). |
-| `/mangas` | Avancement des mangas dans Suwayomi (aussi l'onglet **📚 Mangas** de `/qb`) : chapitres téléchargés sur le total, chapitre en cours, file d'attente, et bouton pour réessayer les chapitres en erreur ou relancer le téléchargement. |
-| `/suivre titre:…` · `/suivis` | Être prévenu en message privé quand un film, un épisode ou un chapitre est prêt. |
+| `/suivre titre:…` · `/suivis` | Être prévenu en message privé quand un film ou un épisode est prêt. |
 | `/notifications` | Annoncer tout ce qui arrive dans le salon courant (réservé aux gérants du serveur). |
 | `/etat` | Vérifie que chaque maillon fonctionne et explique ce qui bloque. |
 | `/help` | Toutes les commandes. |
@@ -70,11 +68,11 @@ Ouvre `http://IP_DU_NAS:8092` depuis ton réseau, sur ordinateur ou téléphone.
 - **Animes** reconnus tout seuls et rangés dans `Anims` : VF > VOSTFR > multi-sous-titres > VOSTEN, avec remplacement automatique quand une meilleure version sort. Deux trackers d'anime publics (nekoBT, Nyaa.si) sont ajoutés d'office.
 - **Recherche quotidienne** des films et épisodes manquants.
 - **Notifications** : la personne qui fait une demande reçoit un message privé quand c'est prêt ; les autres cliquent sur **🔔 Me notifier**.
-- **Discrétion** : le bot répond toujours en message visible seulement par toi (recherches, `/qb`, `/mangas`, `/etat`, erreurs). Seule exception : l'annonce d'un nouveau téléchargement, publiée dans le salon avec le bouton **🔔 Me notifier** pour que les autres puissent s'abonner.
+- **Discrétion** : le bot répond toujours en message visible seulement par toi (recherches, `/qb`, `/etat`, erreurs). Seule exception : l'annonce d'un nouveau téléchargement, publiée dans le salon avec le bouton **🔔 Me notifier** pour que les autres puissent s'abonner.
 
 ## Ce qui est installé
 
-<p align="center"><img src="docs/images/architecture.png" width="800" alt="Schéma : Discord envoie la demande à arr-bot, qui pilote Radarr, Sonarr et Suwayomi ; Jackett cherche sur les trackers, qBittorrent télécharge, les fichiers sont rangés sur le NAS et le bot prévient quand c'est prêt"></p>
+<p align="center"><img src="docs/images/architecture.png" width="800" alt="Schéma : Discord envoie la demande à arr-bot, qui pilote Radarr et Sonarr ; Jackett cherche sur les trackers, qBittorrent télécharge, les fichiers sont rangés sur le NAS et le bot prévient quand c'est prêt"></p>
 
 | Service | Rôle | Port |
 |---|---|---|
@@ -82,7 +80,6 @@ Ouvre `http://IP_DU_NAS:8092` depuis ton réseau, sur ordinateur ou téléphone.
 | `radarr` / `sonarr` | Recherche, téléchargement et rangement des films / séries | 7878 / 8989 |
 | `jackett` | Interroge les trackers (IPTorrents, nekoBT, Nyaa.si) | 9117 |
 | `qbittorrent` | Client torrent | 8080 |
-| `suwayomi` | Mangas / manhwas chapitre par chapitre (sources FR puis EN) | 4567 |
 | `init` | Prépare les dossiers et qBittorrent au démarrage, puis s'arrête | — |
 
 ## Installation
@@ -124,7 +121,6 @@ Ouvre `.env` et remplis-le :
 | `IPT_COOKIE` / `IPT_USERAGENT` | Cookie et User-Agent IPTorrents (étape 2) |
 | `CONFIG_DIR` | Dossier des réglages des applis, ex. `/volume1/docker` |
 | `MEDIA_DIR` | Dossier partagé des médias : `Films`, `Séries`, `Anims`, `Téléchargements` y sont créés |
-| `MANGA_DIR` | Dossier des mangas, ex. `/volume1/Comics` |
 | `PUID` / `PGID` | Compte propriétaire des fichiers (commande `id` en SSH) |
 
 Les autres variables sont optionnelles et documentées dans `.env.example`.
@@ -144,11 +140,9 @@ MEDIA_DIR/
 ├── Séries/             séries
 ├── Anims/              animes (films et séries)
 └── Téléchargements/    torrents en cours (même disque : rangement instantané, sans copie)
-MANGA_DIR/
-└── <Source>/<Titre>/<Chapitre>.cbz
 ```
 
-Tous les fichiers sont nommés et accompagnés de métadonnées, ce qui les rend lisibles par Plex, Jellyfin, Komga, Kavita, etc.
+Tous les fichiers sont nommés et accompagnés de métadonnées, ce qui les rend lisibles par Plex, Jellyfin, etc.
 
 ## Mettre à jour
 
@@ -171,7 +165,7 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 
 - **Aucun secret n'est stocké dans le dépôt.** Le token Discord et le cookie IPTorrents vivent uniquement dans `.env`, ignoré par Git (`.gitignore`). Vérifie avec `git status` avant chaque `git push` : `.env` ne doit jamais apparaître.
 - **Token publié par erreur ?** Régénère-le immédiatement (**Reset Token**), même si tu as supprimé le commit : l'historique Git reste lisible.
-- Les interfaces web (Radarr, Sonarr, Jackett, qBittorrent, Suwayomi) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Seul le site de gestion (8092) est prévu pour Internet, avec `SITE_PASSWORD` et un tunnel. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
+- Les interfaces web (Radarr, Sonarr, Jackett, qBittorrent) n'ont pas de mot de passe au départ. Garde-les sur ton réseau local et **n'ouvre jamais leurs ports sur ta box**. Seul le site de gestion (8092) est prévu pour Internet, avec `SITE_PASSWORD` et un tunnel. Pour un accès à distance, passe par un VPN (Tailscale, WireGuard…).
 - **Sonarr doit rester en version 4.0.16.2944 ou plus récente** (faille CVE-2026-30975 : contournement de l'authentification). Vérifie dans Sonarr → **Système → État**. La version figée dans `docker-compose.yml` respecte ce minimum.
 - Le mot de passe de qBittorrent est généré au premier démarrage et écrit dans `CONFIG_DIR/qbittorrent/MOT_DE_PASSE_QBITTORRENT.txt`.
 
@@ -190,7 +184,6 @@ Sur UGOS sans SSH : remplace les fichiers du dossier par ceux du nouveau ZIP (en
 | Téléchargement fini mais introuvable dans tes dossiers | `/etat` → ligne **Dossier des médias** : c'est le dossier réellement utilisé. S'il ne correspond pas au tien, `MEDIA_DIR` du `.env` est faux (Docker crée alors un dossier vide à cet endroit) : corrige-le (ex. `MEDIA_DIR=/volume1/Films & Series`), redéploie, et récupère les fichiers dans l'ancien dossier. `/qb` → **Terminés** affiche aussi l'emplacement de chaque torrent. |
 | `/etat` : rangement bloqué | Droits d'écriture sur `MEDIA_DIR` pour le compte `PUID`. |
 | Journal `[maj] mise à jour impossible` | GitHub injoignable depuis le NAS : le bot tourne sur la version déjà installée, rien à faire. |
-| `/etat` : chapitres de mangas en erreur | Droits d'écriture sur `MANGA_DIR`, ou source en panne (les sites de scans changent souvent d'adresse). |
 | Sonarr/Radarr trouvent des releases mais n'en prennent aucune | Dans Sonarr ou Radarr, ouvre la série ou le film puis **Recherche interactive** (icône personne) : l'icône rouge de chaque release donne la raison du refus (qualité, langue, série inconnue…). |
 | `/torrent` : « qBittorrent a refusé ce torrent » | Il est déjà dans qBittorrent : regarde l'onglet **Tous** de `/qb`. |
 | `/torrent` : téléchargé mais pas rangé | Radarr ou Sonarr ne reconnaît pas le nom du torrent : dans son interface, **Activité → File d'attente**, puis l'icône d'import manuel. |
@@ -203,4 +196,4 @@ Ce projet automatise des outils libres existants. Utilise-le uniquement pour des
 
 ## Crédits
 
-[Radarr](https://radarr.video) · [Sonarr](https://sonarr.tv) · [Jackett](https://github.com/Jackett/Jackett) · [qBittorrent](https://www.qbittorrent.org) · [Suwayomi](https://github.com/Suwayomi/Suwayomi-Server) · [discord.py](https://github.com/Rapptz/discord.py) · images [LinuxServer.io](https://www.linuxserver.io)
+[Radarr](https://radarr.video) · [Sonarr](https://sonarr.tv) · [Jackett](https://github.com/Jackett/Jackett) · [qBittorrent](https://www.qbittorrent.org) · [discord.py](https://github.com/Rapptz/discord.py) · images [LinuxServer.io](https://www.linuxserver.io)

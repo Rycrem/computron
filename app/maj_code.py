@@ -74,7 +74,7 @@ def extract(archive, target):
 
 def check(target):
     """Refuse une version incomplète ou qui ne se compile pas."""
-    for needed in ("bot.py", "autoconfig.py", "manga.py", "init_qbit.py", "site_web.py", "www/index.html"):
+    for needed in ("bot.py", "autoconfig.py", "init_qbit.py", "site_web.py", "www/index.html"):
         if not os.path.isfile(os.path.join(target, needed)):
             raise RuntimeError(f"{needed} absent de la nouvelle version")
     for name in os.listdir(target):
